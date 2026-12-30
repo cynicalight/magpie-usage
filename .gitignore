@@ -5,3 +5,10 @@ dist/
 .DS_Store
 *~
 *.swp
+
+# Local credentials and usage data
+.env
+.env.*
+*.magpie-backup
+config.json
+snapshots.jsonl

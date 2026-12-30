@@ -389,7 +389,7 @@ final class MagpieUsageCoreTests: XCTestCase {
         var cfg = AppConfig.default
         cfg.refreshIntervalMinutes = 15
         cfg.apiAccounts = [
-            APIAccountConfig(kind: .deepSeek, name: "My DeepSeek", apiKey: "sk-1234567890abcdef")
+            APIAccountConfig(kind: .deepSeek, name: "My DeepSeek", apiKey: "test-only-value")
         ]
         try store.save(cfg)
         XCTAssertEqual(store.load(), cfg, "Configurations without menu bar preferences must retain their accounts")
@@ -409,7 +409,7 @@ final class MagpieUsageCoreTests: XCTestCase {
 
         let loaded = store.load()
         XCTAssertEqual(loaded, cfg)
-        XCTAssertEqual(loaded.apiAccounts[0].maskedKey, "sk-1••••cdef")
+        XCTAssertEqual(loaded.apiAccounts[0].maskedKey, "test••••alue")
     }
 
     func testUsageHistoryStoreRecordQueryAndPruning() throws {

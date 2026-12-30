@@ -19,13 +19,13 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
   - Runs with closed stdin, private temp working directory, `AGY_CLI_DISABLE_AUTO_UPDATE=true`, browser-launch guards (`BROWSER=/usr/bin/false`), 12s usage timeout, and 1 MiB output cap.
   - **Zero** third-party Google OAuth, **zero** cookie/token extraction, **zero** local internal RPC port probing, and **zero** direct Google internal HTTP requests.
   - Manual refresh by default. General and Allowances offer 3, 5, 15, 30 and 60 minute intervals.
-- **Local-Only Storage**: Configuration and API keys are saved strictly on-device at `~/.config/magpie-usage/config.json` with `0600` permissions.
+- **Local storage**: `~/.config/magpie-usage/config.json` stores API keys in plaintext with owner-only permissions (`0600`), not in Keychain. Enabled accounts send credentials to their configured balance endpoints. Never share this file, backups, or usage history in a bug report.
 
 ## Supported Providers
 
 ### Subscriptions (Read-Only Local CLI)
 - **Antigravity (`agy`)**: Official `agy usage --json` (v1.5.22+) + optional passive `statusLine` snapshot.
-- **Codex / Claude Code / Gemini CLI**: Pure read-only local CLI quota check (optionally delegating to `codexbar usage --provider <name> --json` when installed, without modifying any agent config).
+- **Codex / Claude Code / Gemini CLI**: Install [CodexBar](https://github.com/steipete/CodexBar) for quota data. The app requests one provider at a time with `codexbar usage --provider <name> --json`. Without CodexBar it only checks for the corresponding local CLI.
 
 ### API Key Balances & Spend (Read-Only HTTP GET)
 - **OpenRouter** (`/api/v1/credits` with `/api/v1/auth/key` fallback)
@@ -37,13 +37,37 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 - **Anthropic API** (Admin API Key `/v1/organizations/cost_report`)
 - **Custom OpenAI-Compatible / OneAPI / NewAPI Relay**: choose **Providers → Add a provider → Custom** once per relay. Enter the display name, HTTPS base URL and API key or access token. Auto tries `/api/user/self` when a user ID is present, then `/api/usage/token`, then OpenAI billing. Select a specific format to override its path (OpenAI appends `/subscription` and `/usage` to the billing prefix). Only send credentials to a relay you trust.
 
+### Custom balance queries
+
+In any API account editor, choose **Query → Custom** to replace the preset with one GET request. Enter an HTTPS URL or a path appended to the Base URL. Check the destination host before testing: an absolute URL sends the key to that host instead. Plain HTTP is limited to loopback. Redirects are not followed.
+
+Leave **API key header** empty for `Authorization: Bearer …`, or enter a header name such as `X-API-Key` to send the raw key. Add any required headers (e.g. `New-Api-User` or `Rix-Api-User`) separately. These values are stored with the account.
+
+| JSON path | Divisor | Result |
+| --- | ---: | --- |
+| `data.quota` | 500000 | 625000 quota units → $1.25 |
+| `balance_infos.0.total_balance` | 1 | First array entry, no conversion |
+| `total_available` | 1 | Top-level balance |
+
+Choose `$`, `¥` or `Credits` for display. **Test** uses the unsaved fields without changing the account or recording history. On failure the custom query shows an error and, for JSON responses, a limited structural preview without raw values. Save to apply the same query to refreshes.
+
 ## Import from Magpie
 
-Build with `swift build -c release --product magpie-usage-import`. Run `.build/release/magpie-usage-import [--dry-run] [path]` in Terminal. The default file is `/tmp/magpie.magpie-backup`. Enter the passphrase at the hidden prompt, never on the command line. Use only a backup you trust: after an import the app restarts and queries enabled providers.
+Install the app first. In Terminal, preview the accounts from a trusted `.magpie-backup`, then import them:
+
+```bash
+swift build -c release --product magpie-usage-import
+.build/release/magpie-usage-import --dry-run /path/to/your.magpie-backup
+.build/release/magpie-usage-import /path/to/your.magpie-backup
+```
+
+Omit the path to use `/tmp/magpie.magpie-backup`. Enter the passphrase at the hidden prompt, never on the command line. After adding accounts the importer restarts the app, which queries enabled providers.
 
 The importer reads [Magpie v1](https://github.com/yetone/magpie/blob/fe47af5ce1f2f94c3c304fea131c9490cc1be8f3/internal/backup/backup.go) provider keys and named extra keys, not subscription sign-ins or OAuth credentials. It preserves existing accounts with the same name and base URL, other settings, and disabled states. Dry runs neither write nor restart. A successful import saves `~/.config/magpie-usage/config.json` with mode `0600`. Custom relays still need a compatible balance endpoint; OpenAI and Anthropic cost queries require admin keys.
 
 ## Build, Test & Install (macOS 14+)
+
+Use a Swift 6 toolchain on macOS with `iconutil` and `codesign`. The script ad-hoc signs the app for local use. Quit any existing copy before replacing it.
 
 ```bash
 # Run unit tests
@@ -63,10 +87,10 @@ open /Applications/MagpieUsage.app
 
 ```text
 Package.swift
-├── Sources/MagpieUsageCore/          # Pure Swift core library (100% unit-tested)
+├── Sources/MagpieUsageCore/          # Shared models, provider clients and local storage
 │   ├── Models.swift                  # ProviderSnapshot, QuotaWindow, BalanceSummary
 │   ├── Formatters.swift              # Reset countdowns, ISO-8601 parsing, currency & % formatting
-│   ├── SafeProcessRunner.swift       # Sandboxed read-only CLI runner (timeout, caps, browser guards)
+│   ├── SafeProcessRunner.swift       # CLI runner with timeout, output caps and browser guards
 │   ├── AntigravityProvider.swift     # Compliant `agy usage --json` & passive statusLine parser/client
 │   ├── SubscriptionCLIProvider.swift # Read-only Codex / Claude Code / Gemini CLI client
 │   ├── APIBalanceParsers.swift       # Response parsers for all 8 API balance/spend platforms
@@ -79,6 +103,8 @@ Package.swift
 │   ├── QuickPanelView.swift          # Frosted Magpie-style menu bar panel & quota cards
 │   ├── SettingsView.swift            # General, Allowances, live menu bar preview and About
 │   └── ProvidersView.swift           # Provider list, catalog and account editor
+├── Sources/MagpieUsageImport/        # Local Magpie v1 backup importer
+├── Tests/MagpieUsageImportTests/     # Authenticated import, filtering and safe merge tests
 ├── Tests/MagpieUsageCoreTests/       # Unit tests for parsers, formatters, version check, config
 └── scripts/package-app.sh            # Release .app bundler, ad-hoc signer, and /Applications installer
 ```
