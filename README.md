@@ -8,10 +8,11 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 
 - **Native macOS menu bar app**: Swift 6, SwiftUI, AppKit and Swift Charts. No Dock icon. Choose System, Light or Dark in General.
 - **Quick panel**:
-  - Click a provider logo to open the 440 pt panel. General → Menu bar lets you choose providers and hide values. Quotas are stacked in pairs, shortest cycles first; a single quota or balance uses the menu bar font. When all logos are hidden the bird keeps the panel accessible.
-  - **Quota pacing**: X shows elapsed cycle time; Y always shows quota used. Above the dashed diagonal means faster than even pace. Hover to inspect the nearest reading or expand to compare rates. Only active windows with a known duration and reset are plotted. Local history lives in `~/.config/magpie-usage/history/snapshots.jsonl`.
+  - Click the menu bar item to open one 440 pt feed. **Arrange** reorders or hides cards in the panel only. **Detailed** switches between rings and minimal rows. Click a ring or the Left/Used pill to switch the allowance display.
+  - **Quota pacing**: The small chart plots remaining allowance against an even burn. Green means more left than expected, amber means less. Click to compare all active windows with a known duration and reset. The enlarged chart plots usage instead: above the diagonal means faster spending. Local history lives in `~/.config/magpie-usage/history/snapshots.jsonl`.
   - Bundled PDF brand icons for all 12 providers, with light/dark template tinting for monochrome marks.
-  - Segmented filter bar (`All` · `Subscriptions` · `Balances`), quick `LEFT / USED` toggle pill, quiet summary strip, tabular-nums percentages/balances/reset countdowns, and `4pt` rounded semantic quota progress bars.
+- **Settings → Allowances**: Preview the actual menu bar image. Choose providers, drag logos to reorder, select windows, switch between logos, numbers or both, and optionally include pace. Quotas stack in pairs, shortest cycles first. The bird keeps the panel accessible when nothing is selected.
+- **Providers**: Search, switch providers on or off, or choose **Add a provider**. Open a row to edit a key, endpoint or local subscription source. Expand **Turned off** to restore a disabled provider.
 - **Strictly Compliant Antigravity (`agy`) Monitoring**:
   - Uses **only** the official, unmodified `agy` CLI (`>= 1.5.22`) read-only command `agy usage --json`, or an opt-in passive `statusLine` JSON snapshot.
   - Runs with closed stdin, private temp working directory, `AGY_CLI_DISABLE_AUTO_UPDATE=true`, browser-launch guards (`BROWSER=/usr/bin/false`), 30s timeout, and 1 MiB output cap.
@@ -69,7 +70,8 @@ Package.swift
 │   ├── MagpieTheme.swift             # Magpie light/dark adaptive design tokens
 │   ├── UsageViewModel.swift          # Concurrent refresh & conservative auto-refresh scheduler
 │   ├── QuickPanelView.swift          # Frosted Magpie-style menu bar panel & quota cards
-│   └── SettingsView.swift            # General, Subscriptions, API Keys, and About tabs
+│   ├── SettingsView.swift            # General, Allowances, live menu bar preview and About
+│   └── ProvidersView.swift           # Provider list, catalog and account editor
 ├── Tests/MagpieUsageCoreTests/       # Unit tests for parsers, formatters, version check, config
 └── scripts/package-app.sh            # Release .app bundler, ad-hoc signer, and /Applications installer
 ```

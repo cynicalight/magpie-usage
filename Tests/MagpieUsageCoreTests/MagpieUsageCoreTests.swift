@@ -348,6 +348,17 @@ final class MagpieUsageCoreTests: XCTestCase {
         try store.save(cfg)
         XCTAssertEqual(store.load(), cfg, "Configurations without menu bar preferences must retain their accounts")
         cfg.hiddenMenuBarIDs = [cfg.apiAccounts[0].id]
+        cfg.providerOrder = ["subscription-antigravity", cfg.apiAccounts[0].id]
+        cfg.menuBarOrder = ["subscription-codex", "subscription-antigravity"]
+        cfg.menuBarWindows = ["subscription-codex": ["secondary"]]
+        cfg.menuBarNumbersOnly = true
+        cfg.menuBarPace = true
+        cfg.menuBarBird = true
+        cfg.menuBarAnthropicLogo = true
+        cfg.panelOrder = [cfg.apiAccounts[0].id, "subscription-codex"]
+        cfg.hiddenPanelIDs = ["subscription-antigravity"]
+        cfg.panelCompact = true
+        cfg.panelShowEmpty = true
         try store.save(cfg)
 
         let loaded = store.load()

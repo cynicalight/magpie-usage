@@ -110,6 +110,17 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
 
         let rootView = QuickPanelView(
             model: vm,
+            onHeight: { [weak p] height in
+                guard let p else { return }
+                let maxHeight = min(560, (p.screen?.visibleFrame.height ?? 580) - 20)
+                let height = min(maxHeight, max(220, ceil(height)))
+                guard p.frame.height != height else { return }
+                var rect = p.frame
+                rect.origin.y = rect.maxY - height
+                rect.size.height = height
+                p.setFrame(rect, display: true)
+                p.invalidateShadow()
+            },
             onOpenSettings: { [weak self] in self?.openSettings() },
             onQuit: { NSApplication.shared.terminate(nil) }
         )
@@ -144,7 +155,7 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         var x = round(buttonRect.midX - panelWidth / 2)
         x = max(screenFrame.minX + 8, min(x, screenFrame.maxX - panelWidth - 8))
         let top = min(buttonRect.minY, screenFrame.maxY) - 6
-        let idealHeight = min(600, top - screenFrame.minY - 8)
+        let idealHeight = min(panel.frame.height, top - screenFrame.minY - 8)
         let y = round(top - idealHeight)
 
         panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: idealHeight), display: true)
@@ -191,7 +202,9 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
 
     private func applyStatusBarState(_ cells: [MenuBarCell]) {
         guard let button = statusItem?.button else { return }
-        button.image = MenuBarImage.render(cells)
+        let image = MenuBarImage.render(cells, showBird: viewModel?.config.menuBarBird == true)
+        button.image = image
+        viewModel?.menuBarImage = image
         button.imagePosition = .imageOnly
         let summary = cells.map { ([$0.name] + $0.rows).joined(separator: " ") }.joined(separator: "\n")
         button.toolTip = summary.isEmpty ? "Magpie Usage" : summary

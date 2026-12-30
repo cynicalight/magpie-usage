@@ -1,329 +1,317 @@
-import AppKit
 import MagpieUsageCore
 import SwiftUI
 
-private enum SettingsSection: String, CaseIterable {
-    case general = "General"
-    case subscriptions = "Subscriptions"
-    case apiKeys = "API Keys"
-    case about = "About"
-
-    var symbol: String {
-        switch self {
-        case .general: "gearshape"
-        case .subscriptions: "chart.xyaxis.line"
-        case .apiKeys: "key"
-        case .about: "info.circle"
-        }
-    }
-}
-
 struct SettingsView: View {
-    @Bindable var model: UsageViewModel
-    @State private var section: SettingsSection = .general
-    @State private var editing: APIAccountConfig?
-    @State private var deleting: APIAccountConfig?
+    let model: UsageViewModel
+    @State private var sidebar = false
+    @State private var providers = false
+    @State private var section = "Allowances"
+    @State private var editor: APIAccountConfig?
+    private let pages = ["General", "Allowances", "About"]
 
     var body: some View {
         HStack(spacing: 0) {
-            List(SettingsSection.allCases, id: \.self, selection: $section) { item in
-                Label(item.rawValue, systemImage: item.symbol)
-                    .frame(minHeight: 26)
-                    .tag(item)
-            }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
-            .padding(.top, 42)
-            .frame(width: 184)
-            .scrollIndicators(.hidden)
-            .background(FrostedGlassView(material: .sidebar))
-            .shadow(color: .black.opacity(0.04), radius: 4, x: 1)
-
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text(section.rawValue).font(.title2.weight(.semibold))
+            if sidebar {
+                VStack(alignment: .leading, spacing: 0) {
+                    sideToggle.padding(.leading, 86).frame(height: 50)
+                    navButton("Providers", "square.stack", active: providers) { providers = true }
                     Spacer()
-                    if section == .apiKeys {
-                        Menu {
-                            ForEach(ProviderKind.apiBalanceKinds) { kind in
-                                Button(kind.defaultDisplayName) { editing = APIAccountConfig(kind: kind) }
-                            }
-                        } label: {
-                            Label("Add Provider", systemImage: "plus")
-                        }
-                        .fixedSize()
-                    }
-                }
-                .frame(height: 60)
-                .padding(.horizontal, 26)
-
-                EdgeScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        switch section {
-                        case .general: general
-                        case .subscriptions: subscriptions
-                        case .apiKeys: accounts
-                        case .about: about
+                    Divider().padding(.vertical, 8)
+                    navButton("Settings", "gearshape", active: !providers) { providers = false }
+                    if !providers {
+                        ForEach(pages, id: \.self) { page in
+                            navButton(page, nil, active: section == page) { section = page }.padding(.leading, 24)
                         }
                     }
-                    .frame(maxWidth: 660, alignment: .leading)
-                    .padding(.horizontal, 26)
-                    .padding(.bottom, 26)
-                    .frame(maxWidth: .infinity)
-                }
-                .id(section)
+                }.padding(.horizontal, 10).padding(.bottom, 10).frame(width: 184)
+                MagpieTheme.line.frame(width: 0.5)
             }
-            .background(MagpieTheme.settingsCanvas)
-        }
-        .tint(MagpieTheme.accent)
-        .sheet(item: $editing) { account in
-            APIAccountEditorSheet(account: account, isNew: !model.config.apiAccounts.contains { $0.id == account.id }) { updated in
-                if let index = model.config.apiAccounts.firstIndex(where: { $0.id == updated.id }) {
-                    model.config.apiAccounts[index] = updated
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    if !sidebar { sideToggle }
+                    if let bird = BrandIconLoader.trayBirdImage() { Image(nsImage: bird) }
+                    Text("Magpie Usage").fontWeight(.semibold)
+                    Spacer()
+                    if !sidebar {
+                        navButton("Providers", nil, active: providers) { providers = true }.fixedSize()
+                        PanelAction(symbol: "gearshape", title: "Settings") { providers = false }
+                    }
+                }.padding(.leading, sidebar ? 16 : 96).padding(.trailing, 12).frame(height: 50)
+                if providers {
+                    ProvidersView(model: model, editor: $editor)
                 } else {
-                    model.config.apiAccounts.append(updated)
+                    if !sidebar {
+                        HStack(spacing: 2) {
+                            ForEach(pages, id: \.self) { page in
+                                Button { section = page } label: {
+                                    Text(page.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.55)
+                                        .foregroundStyle(section == page ? MagpieTheme.fg : MagpieTheme.muted)
+                                        .padding(.horizontal, 7).frame(height: 22)
+                                        .background(section == page ? MagpieTheme.pill : .clear, in: RoundedRectangle(cornerRadius: 6))
+                                }.buttonStyle(.plain)
+                            }
+                            Spacer()
+                        }.padding(.horizontal, 16).padding(.bottom, 8)
+                    }
+                    if section == "Allowances" { preview }
+                    EdgeScrollView {
+                        VStack(spacing: 8) {
+                            switch section {
+                            case "General": general
+                            case "Allowances": allowances
+                            default: about
+                            }
+                        }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
+                    }.id(section)
                 }
-                model.saveConfig()
-                if updated.isEnabled { model.refreshSingle(id: updated.id) }
-                editing = nil
             }
         }
-        .alert("Remove account?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { account in
-            Button("Remove", role: .destructive) {
-                model.config.apiAccounts.removeAll { $0.id == account.id }
-                model.config.hiddenMenuBarIDs?.remove(account.id)
-                model.saveConfig()
+        .background(MagpieTheme.settingsCanvas).foregroundStyle(MagpieTheme.fg).font(.system(size: 13))
+        .disabled(editor != nil)
+        .overlay {
+            if let editor {
+                ZStack {
+                    Color.black.opacity(0.24).ignoresSafeArea()
+                    ProviderEditor(model: model, initial: editor, close: { self.editor = nil }).id(editor.id)
+                        .padding(.horizontal, 24).padding(.vertical, 16)
+                }.padding(.top, 50)
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { account in
-            Text("This removes the saved key for \(account.effectiveDisplayName) from this Mac.")
         }
     }
 
-    private func preference<T>(_ path: WritableKeyPath<AppConfig, T>) -> Binding<T> {
-        Binding(get: { model.config[keyPath: path] }, set: {
-            model.config[keyPath: path] = $0
-            model.saveConfig()
+    private var sideToggle: some View {
+        PanelAction(symbol: "sidebar.left", title: "Toggle sidebar") { sidebar.toggle() }
+    }
+
+    private func navButton(_ title: String, _ icon: String?, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                if let icon { Image(systemName: icon).frame(width: 16) }
+                Text(title)
+                Spacer(minLength: 0)
+            }.padding(.horizontal, 10).frame(height: icon == nil ? 26 : 30)
+                .background(active ? MagpieTheme.pill : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+
+    private var preview: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Menu Bar Preview").font(.system(size: 12, weight: .medium)).foregroundStyle(MagpieTheme.muted)
+            GeometryReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "apple.logo")
+                        Spacer(minLength: 12)
+                        if let image = model.menuBarImage {
+                            Image(nsImage: image).renderingMode(.template).fixedSize().accessibilityLabel("Menu bar allowances")
+                        }
+                        Image(systemName: "wifi")
+                        Image(systemName: "switch.2")
+                        TimelineView(.everyMinute) { time in Text(time.date, style: .time).monospacedDigit() }
+                    }.padding(.horizontal, 12).frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
+                }
+            }
+            .frame(height: NSStatusBar.system.thickness + 6).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(MagpieTheme.line, lineWidth: 0.5))
+        }.padding(.horizontal, 16).padding(.bottom, 8)
+    }
+
+    private func binding<T>(_ key: WritableKeyPath<AppConfig, T>) -> Binding<T> {
+        Binding(get: { model.config[keyPath: key] }, set: { model.config[keyPath: key] = $0; model.saveConfig() })
+    }
+
+    private var general: some View {
+        PreferenceList {
+            Preference("Appearance") {
+                Segments(options: AppAppearance.allCases, value: binding(\.appearance), title: { $0.label })
+            }
+            Divider()
+            Preference("Allowance reads", "Choose when to refresh local usage and API balances.") { cadence }
+            Divider()
+            Preference("Providers", "Manage subscriptions and API keys on this Mac.") {
+                Button("Manage providers") { providers = true }.buttonStyle(.link)
+            }
+        }
+    }
+
+    private var cadence: some View {
+        Segments(options: [0, 15, 30, 60], value: binding(\.refreshIntervalMinutes), title: { $0 == 0 ? "Manual" : "\($0) min" })
+    }
+
+    private var allowances: some View {
+        let items = model.ordered(by: model.config.menuBarOrder)
+        let visible = items.filter { model.config.hiddenMenuBarIDs?.contains($0.id) != true }
+        return PreferenceList {
+            Preference("Allowances in the menu bar", "Choose providers and drag their logos to change the order.") {
+                if items.isEmpty { Button("Add a provider") { providers = true }.buttonStyle(.link) }
+                else {
+                    Menu {
+                        ForEach(items) { item in
+                            Toggle(item.displayName, isOn: visibleBinding(item.id))
+                        }
+                    } label: { Text(visible.isEmpty ? "Off" : "\(visible.count) shown") }
+                    .fixedSize()
+                }
+            }
+            ForEach(items) { item in
+                Divider()
+                HStack(spacing: 9) {
+                    OrderHandle(model: model, item: item, order: \.menuBarOrder)
+                    Toggle(item.displayName, isOn: visibleBinding(item.id)).toggleStyle(.checkbox)
+                    Spacer(minLength: 4)
+                    if item.windows.count > 1 && visibleBinding(item.id).wrappedValue && model.config.showMenuBarPercentage {
+                        windowPicker(item)
+                    }
+                }
+                .padding(.horizontal, 12).frame(minHeight: 36).contentShape(Rectangle())
+                .dropDestination(for: String.self) { ids, _ in
+                    guard let id = ids.first else { return false }
+                    model.move(id, to: item.id, in: \.menuBarOrder)
+                    return true
+                }
+            }
+            if !visible.isEmpty {
+                Divider()
+                Preference("Menu bar logos", "Show each logo before its numbers, or separate numbers with a thin line.") {
+                    Segments(options: ["Both", "Logos", "Numbers"], value: Binding(get: {
+                        !model.config.showMenuBarPercentage ? "Logos" : model.config.menuBarNumbersOnly == true ? "Numbers" : "Both"
+                    }, set: {
+                        model.config.showMenuBarPercentage = $0 != "Logos"
+                        model.config.menuBarNumbersOnly = $0 == "Numbers"
+                        model.saveConfig()
+                    }), title: { $0 })
+                }
+                if visible.contains(where: { $0.kind == .claudeCode }), model.config.menuBarNumbersOnly != true {
+                    Divider()
+                    Preference("Menu bar Claude logo") {
+                        Segments(options: [false, true], value: flag(\.menuBarAnthropicLogo), title: { $0 ? "Anthropic" : "Claude" })
+                    }
+                }
+                Divider()
+                Preference("Menu bar magpie icon") { onOff(\.menuBarBird) }
+                if model.config.showMenuBarPercentage {
+                    Divider()
+                    Preference("Menu bar pace", "Show the difference from an even pace beside each allowance.") { onOff(\.menuBarPace) }
+                }
+            }
+            Divider()
+            Preference("Allowance display", "How much of each window is used or left, in the panel and the menu bar.") {
+                Segments(options: [PercentageDisplayMode.used, .remaining], value: binding(\.percentageMode), title: { $0 == .used ? "Used" : "Left" })
+            }
+            Divider()
+            Preference("Allowance reads") { cadence }
+        }
+    }
+
+    private func flag(_ key: WritableKeyPath<AppConfig, Bool?>) -> Binding<Bool> {
+        Binding(get: { model.config[keyPath: key] == true }, set: { binding(key).wrappedValue = $0 })
+    }
+
+    private func onOff(_ key: WritableKeyPath<AppConfig, Bool?>) -> some View {
+        Segments(options: [false, true], value: flag(key), title: { $0 ? "On" : "Off" })
+    }
+
+    private func visibleBinding(_ id: String) -> Binding<Bool> {
+        Binding(get: { model.config.hiddenMenuBarIDs?.contains(id) != true }, set: { visible in
+            var hidden = model.config.hiddenMenuBarIDs ?? []
+            if visible { hidden.remove(id) } else { hidden.insert(id) }
+            binding(\.hiddenMenuBarIDs).wrappedValue = hidden
         })
     }
 
-    @ViewBuilder private var general: some View {
-        SettingsGroup("Display & refresh") {
-            SettingsRow("Appearance") {
-                Picker("Appearance", selection: preference(\.appearance)) {
-                    ForEach(AppAppearance.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
+    private func windowPicker(_ item: ProviderSnapshot) -> some View {
+        let all = Set(item.windows.map(\.id))
+        let selected = item.selectedWindows(in: model.config) ?? all
+        return Menu {
+            Button("All windows") { model.config.menuBarWindows?[item.id] = nil; model.saveConfig() }
+            Divider()
+            ForEach(item.windows) { window in
+                Toggle(window.title, isOn: Binding(get: {
+                    item.selectedWindows(in: model.config)?.contains(window.id) ?? true
+                }, set: { on in
+                    var picks = model.config.menuBarWindows ?? [:]
+                    var ids = (item.selectedWindows(in: model.config) ?? all).intersection(all)
+                    if on { ids.insert(window.id) } else { ids.remove(window.id) }
+                    picks[item.id] = ids.isEmpty || ids == all ? nil : ids
+                    binding(\.menuBarWindows).wrappedValue = picks
+                }))
+            }
+        } label: {
+            Text(selected == all ? "All windows" : "\(selected.intersection(all).count) of \(all.count) windows")
+        }.fixedSize().help("Menu bar windows")
+    }
+
+    private var about: some View {
+        PreferenceList {
+            Preference("Magpie Usage", "Read-only usage and balance monitoring. No gateway or telemetry.") {
+                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             }
             Divider()
-            SettingsRow("Refresh", "Manual mode checks once at launch.") {
-                Picker("Refresh", selection: preference(\.refreshIntervalMinutes)) {
-                    Text("Manual").tag(0)
-                    ForEach([15, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
-                }
-            }
+            file("Configuration and API keys", model.configStore.fileURL)
             Divider()
-            SettingsRow("Quota display", "Applies to cards and menu bar values.") {
-                Picker("Quota display", selection: preference(\.percentageMode)) {
-                    ForEach(PercentageDisplayMode.allCases, id: \.self) { Text($0.label).tag($0) }
-                }
-            }
-        }
-        SettingsGroup("Menu bar") {
-            SettingsRow("Providers", "Choose which logos appear in the menu bar.") {
-                Menu {
-                    ForEach(model.snapshots) { snapshot in
-                        Toggle(snapshot.displayName, isOn: Binding(get: {
-                            model.config.hiddenMenuBarIDs?.contains(snapshot.id) != true
-                        }, set: { visible in
-                            var hidden = model.config.hiddenMenuBarIDs ?? []
-                            if visible { hidden.remove(snapshot.id) } else { hidden.insert(snapshot.id) }
-                            model.config.hiddenMenuBarIDs = hidden
-                            model.saveConfig()
-                        }))
-                    }
-                } label: {
-                    let visible = model.snapshots.filter { model.config.hiddenMenuBarIDs?.contains($0.id) != true }
-                    Text("\(visible.count) of \(model.snapshots.count) shown")
-                }
-                .menuStyle(.borderedButton)
-                .disabled(model.snapshots.isEmpty)
-            }
+            file("Usage history", model.historyStore.fileURL)
             Divider()
-            SettingsRow("Show percentages and balances") {
-                Toggle("Show values", isOn: preference(\.showMenuBarPercentage))
-            }
-        }
-        SettingsGroup("Antigravity") {
-            SettingsRow("Usage source", "Automatic tries agy usage --json first, then reads a local statusLine snapshot.") {
-                Picker("Usage source", selection: preference(\.antigravitySourceMode)) {
-                    Text("Automatic").tag(AntigravitySourceMode.auto)
-                    Text("CLI only").tag(AntigravitySourceMode.cliOnly)
-                    Text("statusLine only").tag(AntigravitySourceMode.statusLineOnly)
-                }
-            }
-            Divider()
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Path to agy").fontWeight(.medium)
-                TextField("Leave blank to find agy automatically", text: preference(\.antigravityCLIPath), axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Path to agy")
-            }
-            .padding(.vertical, 12)
-            .disabled(model.config.antigravitySourceMode == .statusLineOnly)
+            Text("MIT License · Interface adapted from [yetone/magpie](https://github.com/yetone/magpie). Provider integrations reference [steipete/CodexBar](https://github.com/steipete/CodexBar).")
+                .fixedSize(horizontal: false, vertical: true).padding(14)
         }
     }
 
-    private var subscriptions: some View {
-        SettingsGroup("Subscription monitoring") {
-            ForEach(ProviderKind.subscriptionKinds) { kind in
-                if kind != ProviderKind.subscriptionKinds.first { Divider() }
-                SettingsRow(kind.defaultDisplayName, kind == .antigravity ? "Official agy CLI (1.5.22 or later) or passive statusLine." : "Read-only via CodexBar CLI.", icon: kind) {
-                    Toggle(kind.defaultDisplayName, isOn: Binding(get: {
-                        model.config.enabledSubscriptions.contains(kind)
-                    }, set: { enabled in
-                        if enabled { model.config.enabledSubscriptions.append(kind) }
-                        else { model.config.enabledSubscriptions.removeAll { $0 == kind } }
-                        model.saveConfig()
-                    }))
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var accounts: some View {
-        if model.config.apiAccounts.isEmpty {
-            ContentUnavailableView("No API keys", systemImage: "key", description: Text("Choose Add Provider to track a balance or spending. Keys stay on this Mac."))
-                .padding(.vertical, 64)
-        } else {
-            SettingsGroup("Accounts") {
-                ForEach(model.config.apiAccounts) { account in
-                    if account.id != model.config.apiAccounts.first?.id { Divider() }
-                    SettingsRow(account.effectiveDisplayName, "\(account.kind.defaultDisplayName) · \(account.maskedKey)", icon: account.kind) {
-                        HStack(spacing: 12) {
-                            PanelAction(symbol: "pencil", title: "Edit account") { editing = account }
-                            PanelAction(symbol: "trash", title: "Remove account") { deleting = account }
-                            Toggle(account.effectiveDisplayName, isOn: Binding(get: { account.isEnabled }, set: { enabled in
-                                guard let i = model.config.apiAccounts.firstIndex(where: { $0.id == account.id }) else { return }
-                                model.config.apiAccounts[i].isEnabled = enabled
-                                model.saveConfig()
-                            }))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private var about: some View {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        SettingsGroup("Magpie Usage" + (version.map { " · \($0)" } ?? "")) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Read-only quota and balance monitoring. No proxy, agent configuration changes or telemetry.")
-                Text("MIT License · Interface inspired by [yetone/magpie](https://github.com/yetone/magpie). Provider integrations reference [steipete/CodexBar](https://github.com/steipete/CodexBar).")
-                    .foregroundStyle(.secondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 14)
-        }
-        SettingsGroup("On this Mac") {
-            fileRow("Configuration and API keys", model.configStore.fileURL)
-            Divider()
-            fileRow("Usage history", model.historyStore.fileURL)
-        }
-    }
-
-    private func fileRow(_ title: String, _ url: URL) -> some View {
-        SettingsRow(title, (url.path as NSString).abbreviatingWithTildeInPath) {
+    private func file(_ title: String, _ url: URL) -> some View {
+        Preference(title, (url.path as NSString).abbreviatingWithTildeInPath) {
             PanelAction(symbol: "folder", title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         }
     }
 }
 
-private struct SettingsGroup<Content: View>: View {
-    let title: String
-    let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
+struct PreferenceList<Content: View>: View {
+    @ViewBuilder let content: Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.callout.weight(.semibold)).foregroundStyle(MagpieTheme.fg2).padding(.leading, 3)
-            VStack(alignment: .leading, spacing: 0) { content }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(MagpieTheme.cardBorder, lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.025), radius: 2, y: 1)
-        }
+        VStack(alignment: .leading, spacing: 0) { content }
+            .background(MagpieTheme.settingsCard).clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MagpieTheme.line, lineWidth: 1).allowsHitTesting(false))
     }
 }
 
-private struct SettingsRow<Control: View>: View {
-    let title: String
+private struct Preference<Control: View>: View {
+    let name: String
     let detail: String?
-    let icon: ProviderKind?
     let control: Control
-
-    init(_ title: String, _ detail: String? = nil, icon: ProviderKind? = nil, @ViewBuilder control: () -> Control) {
-        self.title = title
-        self.detail = detail
-        self.icon = icon
-        self.control = control()
+    init(_ name: String, _ detail: String? = nil, @ViewBuilder control: () -> Control) {
+        self.name = name; self.detail = detail; self.control = control()
     }
-
     var body: some View {
         HStack(spacing: 14) {
-            if let icon { ProviderBrandIconView(kind: icon, size: 24) }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).fontWeight(.medium)
-                if let detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            control.labelsHidden().toggleStyle(.switch).frame(width: 168, alignment: .trailing)
-        }
-        .padding(.vertical, 12)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).fontWeight(.medium)
+                if let detail { Text(detail).font(.system(size: 11.5)).foregroundStyle(MagpieTheme.fg2) }
+            }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            control.fixedSize()
+        }.padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 12).frame(minHeight: 48)
     }
 }
 
-private struct APIAccountEditorSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State var account: APIAccountConfig
-    let isNew: Bool
-    let onSave: (APIAccountConfig) -> Void
+struct Segments<Value: Hashable>: View {
+    let options: [Value]
+    @Binding var value: Value
+    let title: (Value) -> String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var slider
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 10) {
-                ProviderBrandIconView(kind: account.kind, size: 24)
-                Text((isNew ? "Add " : "Edit ") + account.kind.defaultDisplayName).font(.title3.bold())
+        HStack(spacing: 0) {
+            ForEach(options, id: \.self) { option in
+                Button { value = option } label: {
+                    Text(title(option)).font(.system(size: 12)).foregroundStyle(value == option ? MagpieTheme.fg : MagpieTheme.muted)
+                        .padding(.horizontal, 10).frame(height: 22).contentShape(Rectangle())
+                        .background {
+                            if value == option {
+                                RoundedRectangle(cornerRadius: 5).fill(MagpieTheme.tabSelection).shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                                    .matchedGeometryEffect(id: "selection", in: slider)
+                            }
+                        }
+                }.buttonStyle(.plain).accessibilityAddTraits(value == option ? .isSelected : [])
             }
-            field("Display name") { TextField(account.kind.defaultDisplayName, text: $account.name, axis: .vertical) }
-            field("API key or access token") { SecureField("Required", text: $account.apiKey) }
-            field("Base URL") { TextField(account.kind.defaultBaseURL ?? "https://", text: $account.baseURL, axis: .vertical) }
-            if account.kind == .customRelay {
-                field("User ID (optional for NewAPI and OneAPI)") { TextField("User ID", text: $account.userID) }
-            }
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { onSave(account) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(account.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .textFieldStyle(.roundedBorder)
-        .padding(24)
-        .frame(width: 456)
-    }
-
-    private func field<F: View>(_ label: String, @ViewBuilder input: () -> F) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.callout.weight(.medium))
-            input().accessibilityLabel(label)
-        }
+        }.padding(2).background(MagpieTheme.tabTrack, in: RoundedRectangle(cornerRadius: 7))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: value)
     }
 }

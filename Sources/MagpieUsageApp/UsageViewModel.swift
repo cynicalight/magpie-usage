@@ -1,34 +1,54 @@
-import Foundation
+import AppKit
 import MagpieUsageCore
 import Observation
 
-enum PanelFilter: String, CaseIterable, Identifiable {
-    case all = "All"
-    case subscriptions = "Subscriptions"
-    case balances = "Balances"
+extension QuotaWindow {
+    func share(_ mode: PercentageDisplayMode) -> Double? {
+        mode == .remaining ? remainingFraction : usedFraction
+    }
 
-    var id: String { rawValue }
+    func pace(_ mode: PercentageDisplayMode, at date: Date) -> String? {
+        guard let elapsed = elapsedFraction(at: date), let used = usedFraction else { return nil }
+        let n = Int(((used - elapsed) * (mode == .used ? 100 : -100)).rounded())
+        return (n > 0 ? "+" : n < 0 ? "−" : "±") + "\(abs(n))%"
+    }
+}
+
+extension ProviderSnapshot {
+    func selectedWindows(in config: AppConfig) -> Set<String>? {
+        guard let ids = config.menuBarWindows?[id], windows.contains(where: { ids.contains($0.id) }) else { return nil }
+        return ids
+    }
 }
 
 struct MenuBarCell {
     let kind: ProviderKind
     let name: String
     let rows: [String]
+    let plain: Bool
 
     init(snapshot: ProviderSnapshot, config: AppConfig) {
-        kind = snapshot.kind
+        kind = snapshot.kind == .claudeCode && config.menuBarAnthropicLogo == true ? .anthropicAdmin : snapshot.kind
         name = snapshot.displayName
+        plain = config.menuBarNumbersOnly == true && config.showMenuBarPercentage
         guard config.showMenuBarPercentage else { rows = []; return }
-        let windows = snapshot.windows.filter { !$0.disabled && $0.remainingFraction != nil }
-            .sorted { ($0.windowDurationSeconds ?? .infinity) < ($1.windowDurationSeconds ?? .infinity) }
+        let picks = snapshot.selectedWindows(in: config)
+        let windows = snapshot.windows.filter {
+            !$0.disabled && $0.remainingFraction != nil && (picks?.contains($0.id) ?? true)
+        }.sorted { ($0.windowDurationSeconds ?? .infinity) < ($1.windowDurationSeconds ?? .infinity) }
         if !windows.isEmpty {
+            let now = Date()
             rows = windows.map { window in
-                UsageFormatters.formatPercentage(config.percentageMode == .remaining ? window.remainingFraction : window.usedFraction)
+                let value = UsageFormatters.formatPercentage(window.share(config.percentageMode))
+                if config.menuBarPace == true, let pace = window.pace(config.percentageMode, at: now) {
+                    return "\(value) \(pace)"
+                }
+                return value
             }
         } else if let balance = snapshot.balance {
             rows = [UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency)]
         } else {
-            rows = []
+            rows = plain ? ["—"] : []
         }
     }
 }
@@ -48,13 +68,12 @@ final class UsageViewModel {
     var isRefreshing: Bool = false
     var refreshingIDs: Set<String> = []
     var lastRefreshAt: Date?
-    var selectedFilter: PanelFilter = .all
-    var collapsedIDs: Set<String> = []
-    var copiedHint: String?
+    var menuBarImage: NSImage?
 
     let configStore: ConfigStore
     let historyStore: UsageHistoryStore
     private let apiClient = APIBalanceClient()
+    private var savedConfig: AppConfig
     private var autoRefreshTask: Task<Void, Never>?
     var onStatusBarUpdate: (@MainActor ([MenuBarCell]) -> Void)?
     var onAppearanceChange: (@MainActor (AppAppearance) -> Void)?
@@ -65,45 +84,29 @@ final class UsageViewModel {
     ) {
         self.configStore = configStore
         self.historyStore = historyStore
-        self.config = configStore.load()
-        seedPlaceholders()
+        let initial = configStore.load()
+        self.config = initial
+        self.savedConfig = initial
+        syncSnapshotsWithConfig()
         rebuildPacingSeries()
         scheduleAutoRefresh()
     }
 
-    var filteredSnapshots: [ProviderSnapshot] {
-        switch selectedFilter {
-        case .all:
-            return snapshots
-        case .subscriptions:
-            return snapshots.filter { $0.kind.category == .subscription }
-        case .balances:
-            return snapshots.filter { $0.kind.category == .apiBalance }
-        }
+    func ordered(by order: [String]?) -> [ProviderSnapshot] {
+        guard let ids = order ?? config.providerOrder else { return snapshots }
+        return snapshots.sorted { (ids.firstIndex(of: $0.id) ?? .max) < (ids.firstIndex(of: $1.id) ?? .max) }
     }
 
-    var readyCount: Int {
-        filteredSnapshots.count { $0.status == .ready }
-    }
-
-    var lowestVisibleRemaining: Double? {
-        filteredSnapshots.lazy.compactMap(\.lowestRemainingFraction).min()
-    }
-
-    var totalBalancesByCurrency: [(currency: String, amount: Double)] {
-        var totals: [String: Double] = [:]
-        for snap in filteredSnapshots where snap.status == .ready {
-            if let bal = snap.balance, !bal.isSpendOnly {
-                totals[bal.currency, default: 0] += bal.primaryAmount
-            }
-        }
-        return totals
-            .map { (currency: $0.key, amount: $0.value) }
-            .sorted { $0.currency < $1.currency }
+    func move(_ id: String, to target: String, in path: WritableKeyPath<AppConfig, [String]?>) {
+        var ids = ordered(by: config[keyPath: path]).map(\.id)
+        guard let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target), from != to else { return }
+        ids.insert(ids.remove(at: from), at: to)
+        config[keyPath: path] = ids
+        saveConfig()
     }
 
     var statusBarState: [MenuBarCell] {
-        snapshots.compactMap { snapshot in
+        ordered(by: config.menuBarOrder).compactMap { snapshot in
             guard config.hiddenMenuBarIDs?.contains(snapshot.id) != true else { return nil }
             return MenuBarCell(snapshot: snapshot, config: config)
         }
@@ -115,19 +118,14 @@ final class UsageViewModel {
     }
 
     func saveConfig() {
-        syncSnapshotsWithConfig()
         try? configStore.save(config)
-        scheduleAutoRefresh()
-        rebuildPacingSeries()
-        onStatusBarUpdate?(statusBarState)
-    }
-
-    func toggleCollapse(_ id: String) {
-        if collapsedIDs.contains(id) {
-            collapsedIDs.remove(id)
-        } else {
-            collapsedIDs.insert(id)
+        if config.enabledSubscriptions != savedConfig.enabledSubscriptions || config.apiAccounts != savedConfig.apiAccounts {
+            syncSnapshotsWithConfig()
+            rebuildPacingSeries()
         }
+        if config.refreshIntervalMinutes != savedConfig.refreshIntervalMinutes { scheduleAutoRefresh() }
+        savedConfig = config
+        onStatusBarUpdate?(statusBarState)
     }
 
     func rebuildPacingSeries() {
@@ -228,27 +226,6 @@ final class UsageViewModel {
             self.lastRefreshAt = Date()
             self.onStatusBarUpdate?(self.statusBarState)
         }
-    }
-
-    private func seedPlaceholders() {
-        var list: [ProviderSnapshot] = []
-        for kind in config.enabledSubscriptions {
-            list.append(ProviderSnapshot(
-                id: "subscription-\(kind.rawValue)",
-                kind: kind,
-                displayName: kind.defaultDisplayName,
-                status: .idle
-            ))
-        }
-        for account in config.apiAccounts where account.isEnabled {
-            list.append(ProviderSnapshot(
-                id: account.id,
-                kind: account.kind,
-                displayName: account.effectiveDisplayName,
-                status: .idle
-            ))
-        }
-        snapshots = list
     }
 
     private func syncSnapshotsWithConfig() {

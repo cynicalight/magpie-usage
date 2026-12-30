@@ -22,24 +22,36 @@ enum MenuBarImage {
 
     @MainActor private static var glyphs: [ProviderKind: Glyph] = [:]
 
-    @MainActor static func render(_ cells: [MenuBarCell]) -> NSImage? {
+    @MainActor static func render(_ cells: [MenuBarCell], showBird: Bool) -> NSImage? {
         guard !cells.isEmpty else { return BrandIconLoader.trayBirdImage() }
         let height = NSStatusBar.system.thickness
         var logos: [(CGImage, CGRect)] = []
         var rows: [Row] = []
+        var separators: [CGRect] = []
         var x: CGFloat = 0
-        for cell in cells {
-            if x > 0 { x += cellGap }
-            if let glyph = glyph(for: cell.kind) {
+        if showBird, let bird = BrandIconLoader.trayBirdImage()?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            logos.append((bird, CGRect(x: 0, y: 0, width: height, height: height)))
+            x = height + 2
+        }
+        for (index, cell) in cells.enumerated() {
+            if cell.plain {
+                if index > 0 {
+                    separators.append(CGRect(x: x + 5, y: ((height - 13) / 2).rounded(), width: 1, height: 13))
+                    x += 11
+                } else {
+                    x += logoGap
+                }
+            } else if let glyph = glyph(for: cell.kind) {
+                if index > 0 { x += cellGap }
                 let image = glyph.image
                 let scale = logo * (glyph.tile ? 0.9 : 1) / CGFloat(max(image.width, image.height))
                 let width = CGFloat(image.width) * scale
                 let h = CGFloat(image.height) * scale
                 logos.append((image, CGRect(x: x + (logo - width) / 2, y: ((height - logo) / 2).rounded() + (logo - h) / 2, width: width, height: h)))
+                x += logo
+                if !cell.rows.isEmpty { x += logoGap }
             }
-            x += logo
             guard !cell.rows.isEmpty else { continue }
-            x += logoGap
             let stacked = cell.rows.count > 1
             let font = NSFont.monospacedDigitSystemFont(ofSize: stacked ? 10 : NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
             let cap = font.capHeight
@@ -55,9 +67,11 @@ enum MenuBarImage {
                 }
             }
         }
-        let image = NSImage(size: NSSize(width: ceil(x + 1), height: height), flipped: true) { [logos, rows] _ in
+        let image = NSImage(size: NSSize(width: ceil(x + 1), height: height), flipped: true) { [logos, rows, separators] _ in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
             context.interpolationQuality = .high
+            context.setFillColor(NSColor.black.withAlphaComponent(0.35).cgColor)
+            for rect in separators { context.fill(rect) }
             for (glyph, rect) in logos {
                 context.saveGState()
                 context.translateBy(x: rect.minX, y: rect.maxY)

@@ -17,14 +17,13 @@ enum MagpieTheme {
     }
 
     // True frosted-glass tray panel surfaces (never opaque — lets NSVisualEffectView shine through!)
-    static let panelRadius: CGFloat = 16
+    static let panelRadius: CGFloat = 12
     static let panelShape = RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
     static let panelTint     = dynamic(light: 0xF2F2F5, dark: 0x1B1C20, lightAlpha: 0.08, darkAlpha: 0.12)
     static let panelRim      = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.14)
     static let card          = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.38, darkAlpha: 0.075)
     static let tabTrack      = dynamic(light: 0x18181B, dark: 0x09090B, lightAlpha: 0.055, darkAlpha: 0.27)
     static let tabSelection  = dynamic(light: 0xFFFFFF, dark: 0x434347)
-    static let cardSub       = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.42, darkAlpha: 0.05)
     static let cardBorder    = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.11)
 
     // Solid opaque tooltip surface (zero bleed-through over chart/legend)
@@ -43,18 +42,14 @@ enum MagpieTheme {
     // Ink tokens
     static let fg            = dynamic(light: 0x1C1C21, dark: 0xEDEDF1)
     static let fg2           = dynamic(light: 0x4B4B53, dark: 0xB9B9C1)
-    static let muted         = dynamic(light: 0x5E5E66, dark: 0x9C9CA6)
+    static let muted         = dynamic(light: 0x68686F, dark: 0x9C9CA6)
     static let faint         = dynamic(light: 0x6E6E76, dark: 0x90909A)
 
     // Semantic tokens
     static let accent        = dynamic(light: 0x4F46E5, dark: 0xA5B4FC)
     static let accentSoft    = accent.opacity(0.10)
     static let green         = dynamic(light: 0x189A58, dark: 0x6FD99B)
-    static let greenSoft     = dynamic(light: 0x189A58, dark: 0x6FD99B, lightAlpha: 0.14, darkAlpha: 0.18)
     static let amber         = dynamic(light: 0xB45309, dark: 0xF2B544)
-    static let amberSoft     = dynamic(light: 0xB45309, dark: 0xF2B544, lightAlpha: 0.14, darkAlpha: 0.18)
-    static let red           = dynamic(light: 0xC13232, dark: 0xF28B82)
-    static let redSoft       = dynamic(light: 0xC13232, dark: 0xF28B82, lightAlpha: 0.14, darkAlpha: 0.18)
 
     // Chart categorical palette (--c1 .. --c7 from app.css)
     static let c1            = dynamic(light: 0x2563EB, dark: 0x60A5FA)
@@ -64,15 +59,6 @@ enum MagpieTheme {
     static let c5            = dynamic(light: 0x0891B2, dark: 0x22D3EE)
     static let c6            = dynamic(light: 0x7C3AED, dark: 0xA78BFA)
     static let c7            = dynamic(light: 0x64748B, dark: 0x94A3B8)
-
-    static func barColor(for severity: QuotaSeverity) -> Color {
-        switch severity {
-        case .healthy: return accent
-        case .warning: return amber
-        case .critical: return red
-        case .unknown: return muted
-        }
-    }
 
     static func brandColor(for kind: ProviderKind) -> Color {
         switch kind {
@@ -119,22 +105,3 @@ struct PanelAction: View {
     }
 }
 
-/// Native macOS frosted glass view (`NSVisualEffectView` with `blendingMode = .behindWindow`).
-struct FrostedGlassView: NSViewRepresentable {
-    var material: NSVisualEffectView.Material = .popover
-    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = material
-        view.blendingMode = blendingMode
-        view.state = .active
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
-        nsView.state = .active
-    }
-}

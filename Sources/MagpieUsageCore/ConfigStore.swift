@@ -81,6 +81,17 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var showMenuBarPercentage: Bool
     /// Older configurations omit this key and show all enabled providers.
     public var hiddenMenuBarIDs: Set<String>?
+    public var menuBarOrder: [String]?
+    public var menuBarWindows: [String: Set<String>]?
+    public var menuBarNumbersOnly: Bool?
+    public var menuBarPace: Bool?
+    public var menuBarBird: Bool?
+    public var menuBarAnthropicLogo: Bool?
+    public var providerOrder: [String]?
+    public var panelOrder: [String]?
+    public var hiddenPanelIDs: Set<String>?
+    public var panelCompact: Bool?
+    public var panelShowEmpty: Bool?
     public var appearance: AppAppearance
     public var antigravitySourceMode: AntigravitySourceMode
     public var antigravityCLIPath: String

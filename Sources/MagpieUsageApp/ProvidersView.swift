@@ -1,0 +1,313 @@
+import MagpieUsageCore
+import SwiftUI
+
+struct ProvidersView: View {
+    let model: UsageViewModel
+    @Binding var editor: APIAccountConfig?
+    @State private var adding = false
+    @State private var showOff = false
+    @State private var query = ""
+    @State private var masked = false
+
+    private var entries: [APIAccountConfig] {
+        let items = ProviderKind.subscriptionKinds.map { kind in
+            APIAccountConfig(id: "subscription-\(kind.rawValue)", kind: kind, isEnabled: model.config.enabledSubscriptions.contains(kind))
+        } + model.config.apiAccounts
+        guard let ids = model.config.providerOrder else { return items }
+        return items.sorted { (ids.firstIndex(of: $0.id) ?? .max) < (ids.firstIndex(of: $1.id) ?? .max) }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                if adding {
+                    Button("‹  Back to added  \(entries.count)") { toggleCatalog() }.buttonStyle(.plain).keyboardShortcut("[", modifiers: .command)
+                }
+                Spacer(minLength: 0)
+                TextField(adding ? "Find a vendor" : "Find a provider", text: $query).textFieldStyle(.plain).editorInput().frame(width: 160)
+                if !adding {
+                    PanelAction(symbol: masked ? "eye.slash" : "eye", title: "Mask accounts") { masked.toggle() }
+                    Button("Add a provider") { toggleCatalog() }.buttonStyle(.borderedProminent).controlSize(.small)
+                }
+            }.padding(.horizontal, 16)
+            EdgeScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if adding { catalog } else { providers }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 6)
+            }.id(adding)
+        }
+        .onChange(of: model.config.apiAccounts.count) { old, new in
+            if adding && new > old { toggleCatalog() }
+        }
+        .onChange(of: model.config.enabledSubscriptions) {
+            if adding { toggleCatalog() }
+        }
+        .onExitCommand {
+            if !query.isEmpty { query = "" } else if adding { toggleCatalog() }
+        }
+    }
+
+    private func toggleCatalog() { query = ""; adding.toggle() }
+
+    @ViewBuilder private var providers: some View {
+        let filtered = entries.filter { query.isEmpty || $0.effectiveDisplayName.localizedCaseInsensitiveContains(query) || $0.kind.defaultDisplayName.localizedCaseInsensitiveContains(query) }
+        let off = filtered.filter { !$0.isEnabled }
+        let enabled = filtered.filter(\.isEnabled)
+        if filtered.isEmpty { Text("No matching providers").foregroundStyle(.secondary) }
+        if !enabled.isEmpty { list(enabled) }
+        if !off.isEmpty {
+            Button { showOff.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: showOff ? "chevron.down" : "chevron.right")
+                    Text("TURNED OFF").tracking(0.6)
+                    Text("\(off.count)").foregroundStyle(.secondary)
+                }.font(.system(size: 11, weight: .semibold)).padding(.vertical, 5)
+            }.buttonStyle(.plain)
+            if showOff || !query.isEmpty { list(off) }
+        }
+    }
+
+    private func list(_ accounts: [APIAccountConfig]) -> some View {
+        PreferenceList {
+            ForEach(accounts) { item in
+                if item.id != accounts.first?.id { Divider() }
+                HStack(spacing: 12) {
+                    ProviderBrandIconView(kind: item.kind, size: 22).draggable(item.id)
+                        .help("Drag to reorder providers")
+                    Button { editor = item } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(masked ? item.kind.defaultDisplayName : item.effectiveDisplayName).fontWeight(.medium)
+                                Text(subtitle(item)).font(.system(size: 11.5)).foregroundStyle(MagpieTheme.muted)
+                            }.fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            Text(item.kind.category == .subscription ? "Local" : masked ? "••••" : item.maskedKey)
+                                .font(.system(size: 11)).foregroundStyle(MagpieTheme.fg2).padding(.horizontal, 7).frame(height: 20)
+                                .background(MagpieTheme.pill, in: Capsule())
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    Toggle(item.effectiveDisplayName, isOn: Binding(get: { item.isEnabled }, set: { enabled in
+                        var updated = item
+                        updated.isEnabled = enabled
+                        model.saveProvider(updated)
+                    })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                    Button { editor = item } label: { Image(systemName: "chevron.right").font(.system(size: 11)) }
+                        .buttonStyle(.plain).accessibilityLabel("Edit \(item.effectiveDisplayName)")
+                }.padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 7).frame(minHeight: 48)
+                .contentShape(Rectangle())
+                .dropDestination(for: String.self) { ids, _ in
+                    var order = entries.map(\.id)
+                    guard let id = ids.first, let from = order.firstIndex(of: id), let to = order.firstIndex(of: item.id), from != to else { return false }
+                    order.insert(order.remove(at: from), at: to)
+                    model.config.providerOrder = order
+                    model.saveConfig()
+                    return true
+                }
+            }
+        }
+    }
+
+    private func subtitle(_ item: APIAccountConfig) -> String {
+        if item.kind == .antigravity {
+            switch model.config.antigravitySourceMode {
+            case .auto: return "agy usage --json · passive statusLine"
+            case .cliOnly: return "agy usage --json"
+            case .statusLineOnly: return "Passive statusLine"
+            }
+        }
+        if item.kind.category == .subscription { return "CodexBar CLI" }
+        return masked ? "API key" : URL(string: item.effectiveBaseURL)?.host ?? item.kind.defaultDisplayName
+    }
+
+    @ViewBuilder private var catalog: some View {
+        let kinds = ProviderKind.allCases.filter { query.isEmpty || $0.defaultDisplayName.localizedCaseInsensitiveContains(query) }
+        if kinds.isEmpty { Text("No matching vendors").foregroundStyle(.secondary) }
+        ForEach(ProviderCategory.allCases, id: \.self) { category in
+            let matches = kinds.filter { $0.category == category }
+            if !matches.isEmpty {
+                Text(category == .subscription ? "Subscriptions" : "API keys").fontWeight(.semibold).padding(.leading, 8).padding(.top, 14)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 1) {
+                    ForEach(matches) { kind in
+                        let existing = entries.filter { $0.kind == kind && $0.isEnabled }
+                        Button {
+                            if category == .subscription {
+                                editor = APIAccountConfig(id: "subscription-\(kind.rawValue)", kind: kind)
+                            } else { editor = APIAccountConfig(kind: kind) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                ProviderBrandIconView(kind: kind, size: 18)
+                                Text(kind.defaultDisplayName)
+                                Spacer(minLength: 0)
+                                if !existing.isEmpty { Circle().fill(MagpieTheme.green).frame(width: 6, height: 6).accessibilityLabel("Added") }
+                            }.frame(height: 34).padding(.horizontal, 8).contentShape(Rectangle())
+                        }.buttonStyle(CatalogButtonStyle())
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct CatalogButtonStyle: ButtonStyle {
+    @State private var hovered = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.background(hovered || configuration.isPressed ? MagpieTheme.pill : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .onHover { hovered = $0 }
+    }
+}
+
+private extension UsageViewModel {
+    func saveProvider(_ item: APIAccountConfig) {
+        if item.kind.category == .subscription {
+            if !item.isEnabled { config.enabledSubscriptions.removeAll { $0 == item.kind } }
+            else if !config.enabledSubscriptions.contains(item.kind) { config.enabledSubscriptions.append(item.kind) }
+        } else if let index = config.apiAccounts.firstIndex(where: { $0.id == item.id }) {
+            config.apiAccounts[index] = item
+        } else { config.apiAccounts.append(item) }
+        saveConfig()
+        if item.isEnabled { refreshSingle(id: item.id) }
+    }
+}
+
+struct ProviderEditor: View {
+    let model: UsageViewModel
+    let initial: APIAccountConfig
+    let close: () -> Void
+    @State private var draft: APIAccountConfig
+    @State private var source: AntigravitySourceMode
+    @State private var path: String
+    @State private var reveal = false
+    @State private var remove = false
+    @State private var discard = false
+    @State private var bodyHeight: CGFloat = 200
+    @FocusState private var keyFocused: Bool
+
+    init(model: UsageViewModel, initial: APIAccountConfig, close: @escaping () -> Void) {
+        self.model = model; self.initial = initial; self.close = close
+        _draft = State(initialValue: initial)
+        _source = State(initialValue: model.config.antigravitySourceMode)
+        _path = State(initialValue: model.config.antigravityCLIPath)
+    }
+
+    private var api: Bool { initial.kind.category == .apiBalance }
+    private var new: Bool { api && !model.config.apiAccounts.contains(where: { $0.id == initial.id }) }
+    private var valid: Bool {
+        guard api else { return true }
+        guard let url = URL(string: draft.effectiveBaseURL), let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), url.host != nil else { return false }
+        return !draft.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button(new ? "‹  Add a provider" : "‹  Providers", action: cancel).buttonStyle(.plain).foregroundStyle(MagpieTheme.muted)
+                ProviderBrandIconView(kind: draft.kind, size: 20)
+                Text(initial.effectiveDisplayName).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Toggle("Enabled", isOn: $draft.isEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }.padding(.horizontal, 18).frame(minHeight: 48)
+            Divider()
+            EdgeScrollView {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 10) {
+                    if api { apiFields } else { subscriptionFields }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 14)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = ceil($0) }
+            }.frame(maxHeight: bodyHeight)
+            Divider()
+            HStack(spacing: 10) {
+                if api && !new { Button("Remove…", role: .destructive) { remove = true }.buttonStyle(.plain) }
+                Spacer()
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Button(new ? "Add" : "Save", action: save).keyboardShortcut(.defaultAction).disabled(!valid)
+            }.padding(.horizontal, 18).frame(height: 48)
+        }.frame(maxWidth: 600).font(.system(size: 13)).foregroundStyle(MagpieTheme.fg)
+            .background(MagpieTheme.settingsCard).clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(MagpieTheme.line, lineWidth: 1).allowsHitTesting(false))
+            .shadow(color: .black.opacity(0.24), radius: 24, y: 12)
+            .onAppear { keyFocused = new }
+            .alert("Remove \(initial.effectiveDisplayName)?", isPresented: $remove) {
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive, action: delete)
+            } message: { Text("The saved API key will be removed from this Mac.") }
+            .alert("Discard unsaved changes?", isPresented: $discard) {
+                Button("Keep editing", role: .cancel) {}
+                Button("Discard", role: .destructive, action: close)
+            }
+    }
+
+    @ViewBuilder private var apiFields: some View {
+        GridRow { Text("Name"); TextField(initial.kind.defaultDisplayName, text: $draft.name).editorInput() }
+        GridRow {
+            Text("API key")
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    Group {
+                        if reveal { TextField("Paste an API key", text: $draft.apiKey) }
+                        else { SecureField("Paste an API key", text: $draft.apiKey) }
+                    }.focused($keyFocused)
+                    PanelAction(symbol: reveal ? "eye.slash" : "eye", title: reveal ? "Hide key" : "Show key", size: 20) { reveal.toggle() }
+                }.editorInput()
+                if new { Text("Kept in ~/.config/magpie-usage/config.json, readable by you alone.").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+        GridRow { Text("Base URL"); TextField(initial.kind == .customRelay ? "https://your-relay.example" : initial.effectiveBaseURL, text: $draft.baseURL).editorInput() }
+        if initial.kind == .customRelay {
+            GridRow { Text("User ID"); TextField("Optional for NewAPI and OneAPI", text: $draft.userID).editorInput() }
+        }
+    }
+
+    @ViewBuilder private var subscriptionFields: some View {
+        GridRow {
+            Text("Accounts")
+            Text(initial.kind == .antigravity ? "Read the current local account with agy usage --json or a passive statusLine snapshot." : "Reads the account signed in to \(initial.kind.defaultDisplayName) through the local CodexBar CLI.")
+                .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+        }
+        if initial.kind == .antigravity {
+            GridRow {
+                Text("Source")
+                Segments(options: AntigravitySourceMode.allCases, value: $source, title: {
+                    switch $0 { case .auto: "Automatic"; case .cliOnly: "CLI only"; case .statusLineOnly: "statusLine only" }
+                })
+            }
+            if source != .statusLineOnly {
+                GridRow { Text("CLI path"); TextField("Detect agy automatically", text: $path).editorInput() }
+            }
+        }
+    }
+
+    private func cancel() {
+        if draft != initial || path != model.config.antigravityCLIPath || source != model.config.antigravitySourceMode { discard = true }
+        else { close() }
+    }
+
+    private func save() {
+        if draft.kind == .antigravity {
+            model.config.antigravitySourceMode = source
+            model.config.antigravityCLIPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        draft.apiKey = draft.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        model.saveProvider(draft)
+        close()
+    }
+
+    private func delete() {
+        model.config.apiAccounts.removeAll { $0.id == initial.id }
+        model.config.hiddenMenuBarIDs?.remove(initial.id)
+        model.config.hiddenPanelIDs?.remove(initial.id)
+        model.config.providerOrder?.removeAll { $0 == initial.id }
+        model.config.panelOrder?.removeAll { $0 == initial.id }
+        model.config.menuBarOrder?.removeAll { $0 == initial.id }
+        model.config.menuBarWindows?[initial.id] = nil
+        model.saveConfig()
+        close()
+    }
+}
+
+private extension View {
+    func editorInput() -> some View {
+        textFieldStyle(.plain).font(.system(size: 12.5)).padding(.horizontal, 9).frame(height: 27)
+            .background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(MagpieTheme.line, lineWidth: 1).allowsHitTesting(false))
+    }
+}
