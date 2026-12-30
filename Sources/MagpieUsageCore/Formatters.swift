@@ -63,6 +63,7 @@ public enum UsageFormatters {
         case "EUR", "€": symbol = "€"
         case "GBP", "£": symbol = "£"
         case "JPY": symbol = "¥"
+        case "CREDITS": symbol = "Credits "
         default: symbol = "\(code) "
         }
 

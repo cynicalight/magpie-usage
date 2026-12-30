@@ -1,5 +1,13 @@
 import Foundation
 
+// URLSession can forward custom API-key headers across redirects.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 /// Pure read-only HTTP client for API key balance & spend queries.
 public struct APIBalanceClient: Sendable {
     private let session: URLSession
@@ -10,6 +18,7 @@ public struct APIBalanceClient: Sendable {
         config.timeoutIntervalForResource = 20
         config.httpCookieStorage = nil
         config.urlCache = nil
+        config.urlCredentialStorage = nil
         self.session = URLSession(configuration: config)
     }
 
@@ -26,7 +35,7 @@ public struct APIBalanceClient: Sendable {
         }
 
         let base = account.effectiveBaseURL
-        guard account.validBaseURL else {
+        guard account.balanceQuery != nil || account.validBaseURL else {
             return ProviderSnapshot(
                 id: account.id,
                 kind: account.kind,
@@ -37,6 +46,21 @@ public struct APIBalanceClient: Sendable {
         }
 
         do {
+            if let query = account.balanceQuery {
+                let request = try query.request(for: account)
+                let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirects())
+                guard let http = response as? HTTPURLResponse else { throw APIBalanceParseError.apiError("Non-HTTP response") }
+                var data = Data()
+                for try await byte in bytes {
+                    guard data.count < 1_048_576 else {
+                        bytes.task.cancel()
+                        throw APIBalanceParseError.apiError("Response exceeds 1 MiB.")
+                    }
+                    data.append(byte)
+                }
+                let balance = try query.parse(data, status: http.statusCode)
+                return makeBalanceSnapshot(account: account, badge: "Balance", host: request.url?.absoluteString ?? base, balance: balance)
+            }
             switch account.kind {
             case .openRouter:
                 return try await fetchOpenRouter(account: account, base: base, key: key)
@@ -69,7 +93,8 @@ public struct APIBalanceClient: Sendable {
                 displayName: account.effectiveDisplayName,
                 badgeText: "API",
                 sourceLabel: URL(string: base)?.host,
-                status: .error(message: error.localizedDescription)
+                status: .error(message: account.balanceQuery == nil || error is APIBalanceParseError
+                    ? error.localizedDescription : "Network error (\((error as NSError).code)). Check the URL and connection.")
             )
         }
     }

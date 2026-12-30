@@ -179,6 +179,11 @@ struct ProviderEditor: View {
     @State private var source: AntigravitySourceMode
     @State private var path: String
     @State private var reveal = false
+    @State private var customQuery: Bool
+    @State private var query: BalanceQuery
+    @State private var testTask: Task<Void, Never>?
+    @State private var testResult: String?
+    @State private var testFailed = false
     private enum Confirmation { case remove, discard }
     @State private var confirmation: Confirmation?
     @State private var bodyHeight: CGFloat = 200
@@ -187,14 +192,29 @@ struct ProviderEditor: View {
     init(model: UsageViewModel, initial: APIAccountConfig, close: @escaping () -> Void) {
         self.model = model; self.initial = initial; self.close = close
         _draft = State(initialValue: initial)
+        _customQuery = State(initialValue: initial.balanceQuery != nil)
+        _query = State(initialValue: initial.balanceQuery ?? BalanceQuery())
         _source = State(initialValue: model.config.antigravitySourceMode)
         _path = State(initialValue: model.config.antigravityCLIPath)
     }
 
     private var api: Bool { initial.kind.category == .apiBalance }
     private var new: Bool { api && !model.config.apiAccounts.contains(where: { $0.id == initial.id }) }
+    private var account: APIAccountConfig {
+        var value = draft
+        value.balanceQuery = customQuery ? query : nil
+        return value
+    }
+
+    private var queryError: String? {
+        guard customQuery else { return nil }
+        do { _ = try query.request(for: draft); return nil }
+        catch { return error.localizedDescription }
+    }
+
     private var valid: Bool {
         guard api else { return true }
+        if customQuery { return queryError == nil }
         guard draft.validBaseURL else { return false }
         if let format = draft.relayFormat, format != .automatic, draft.relayEndpoint(format) == nil { return false }
         return !draft.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -223,6 +243,11 @@ struct ProviderEditor: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = ceil($0) }
                 }.frame(maxHeight: bodyHeight)
             }
+            if confirmation == nil, let result = testResult ?? queryError {
+                Text(result).font(.caption).monospacedDigit().foregroundStyle(testFailed || testResult == nil ? MagpieTheme.red : MagpieTheme.green)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18).padding(.vertical, 6).textSelection(.enabled)
+            }
             Divider()
             HStack(spacing: 10) {
                 if let confirmation {
@@ -237,6 +262,11 @@ struct ProviderEditor: View {
                         Button("Remove…", role: .destructive) { confirmation = .remove }.buttonStyle(MagpieButton(.danger))
                     }
                     Spacer()
+                    if api {
+                        if testTask != nil { ProgressView().controlSize(.mini) }
+                        Button("Test", action: test).buttonStyle(MagpieButton(.secondary))
+                            .disabled(!valid || testTask != nil)
+                    }
                     Button("Cancel", action: cancel).buttonStyle(MagpieButton(.secondary)).keyboardShortcut(.cancelAction)
                     Button(new ? "Add" : "Save", action: save)
                         .buttonStyle(MagpieButton(.primary)).keyboardShortcut(.defaultAction).disabled(!valid)
@@ -247,6 +277,32 @@ struct ProviderEditor: View {
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(MagpieTheme.line, lineWidth: 1).allowsHitTesting(false))
             .shadow(color: .black.opacity(0.24), radius: 24, y: 12)
             .onAppear { keyFocused = new }
+            .onChange(of: account) { resetTest() }
+            .onDisappear { resetTest() }
+    }
+
+    private func resetTest() {
+        testTask?.cancel()
+        testTask = nil
+        testResult = nil
+    }
+
+    private func test() {
+        let input = account
+        testResult = nil
+        testTask = Task {
+            let snapshot = await APIBalanceClient().fetch(account: input)
+            guard !Task.isCancelled, input == account else { return }
+            testTask = nil
+            testFailed = snapshot.status != .ready
+            if let balance = snapshot.balance {
+                testResult = balance.primaryLabel + " · " + UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency)
+            } else if case .error(let message) = snapshot.status, customQuery {
+                testResult = message
+            } else {
+                testResult = testFailed ? "Check your API key, URL and balance format." : "Received \(snapshot.windows.count) allowance windows."
+            }
+        }
     }
 
     @ViewBuilder private var apiFields: some View {
@@ -267,10 +323,16 @@ struct ProviderEditor: View {
             }
         }
         GridRow { Text("Base URL"); TextField(initial.kind == .customRelay ? "https://your-relay.example" : initial.effectiveBaseURL, text: $draft.baseURL).editorInput() }
-        if !draft.baseURL.isEmpty && !draft.validBaseURL {
+        if !customQuery && !draft.baseURL.isEmpty && !draft.validBaseURL {
             GridRow { Color.clear.frame(width: 1, height: 1); Text("Use HTTPS or local HTTP without credentials, a query or a fragment.").font(.caption).foregroundStyle(MagpieTheme.red) }
         }
-        if custom {
+        GridRow {
+            Text("Query")
+            Segments(options: [false, true], value: $customQuery, title: { $0 ? "Custom" : "Preset" })
+        }
+        if customQuery {
+            queryFields
+        } else if custom {
             let format = draft.relayFormat ?? .automatic
             GridRow {
                 Text("Balance")
@@ -298,6 +360,47 @@ struct ProviderEditor: View {
         }
     }
 
+    @ViewBuilder private var queryFields: some View {
+        GridRow {
+            Text("Balance URL")
+            VStack(alignment: .leading, spacing: 3) {
+                TextField("HTTPS URL or /path", text: $query.endpoint).editorInput()
+                if let host = (try? query.request(for: draft))?.url?.host {
+                    Text("GET · Sends credentials to \(host)").font(.caption).foregroundStyle(MagpieTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        GridRow {
+            Text("API key header")
+            TextField("Blank: Bearer token · Enter a name for the raw key", text: $query.keyHeader).editorInput()
+        }
+        GridRow {
+            Text("Extra headers")
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach($query.headers) { $header in
+                    HStack(spacing: 5) {
+                        TextField("New-Api-User", text: $header.name).editorInput()
+                        SecureField("Value", text: $header.value).editorInput()
+                        PanelAction(symbol: "minus.circle", title: "Remove header") {
+                            let id = header.id
+                            query.headers.removeAll { $0.id == id }
+                        }
+                    }
+                }
+                Button("Add header") { query.headers.append(.init()) }.buttonStyle(MagpieButton(.secondary))
+            }
+        }
+        GridRow { Text("JSON path"); TextField("balance_infos.0.total_balance", text: $query.field).editorInput() }
+        GridRow {
+            Text("Divisor")
+            HStack(spacing: 8) {
+                TextField("1", text: $query.divisor).editorInput()
+                Segments(options: ["USD", "CNY", "Credits"], value: $query.currency, title: { $0 == "USD" ? "$" : $0 == "CNY" ? "¥" : $0 })
+            }
+        }
+    }
+
     @ViewBuilder private var subscriptionFields: some View {
         GridRow {
             Text("Accounts")
@@ -318,7 +421,7 @@ struct ProviderEditor: View {
     }
 
     private func cancel() {
-        if draft != initial || path != model.config.antigravityCLIPath || source != model.config.antigravitySourceMode { confirmation = .discard }
+        if account != initial || path != model.config.antigravityCLIPath || source != model.config.antigravitySourceMode { confirmation = .discard }
         else { close() }
     }
 
@@ -328,7 +431,7 @@ struct ProviderEditor: View {
             model.config.antigravityCLIPath = path.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         draft.apiKey = draft.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        model.saveProvider(draft)
+        model.saveProvider(account)
         close()
     }
 

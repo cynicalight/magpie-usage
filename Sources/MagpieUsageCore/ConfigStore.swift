@@ -52,6 +52,7 @@ public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
     public var userID: String
     public var relayFormat: RelayFormat?
     public var relayPath: String?
+    public var balanceQuery: BalanceQuery?
     public var isEnabled: Bool
 
     public init(
