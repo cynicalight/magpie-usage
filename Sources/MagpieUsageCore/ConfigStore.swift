@@ -26,6 +26,22 @@ public enum AppAppearance: String, Codable, Sendable, CaseIterable {
     }
 }
 
+public enum RelayFormat: String, Codable, CaseIterable, Sendable {
+    case automatic = "Auto"
+    case token = "OneAPI"
+    case user = "NewAPI"
+    case billing = "OpenAI"
+
+    public var defaultPath: String {
+        switch self {
+        case .automatic: ""
+        case .token: "/api/usage/token"
+        case .user: "/api/user/self"
+        case .billing: "/v1/dashboard/billing"
+        }
+    }
+}
+
 public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
     public var id: String
     public var kind: ProviderKind
@@ -34,6 +50,8 @@ public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
     public var baseURL: String
     /// Optional user ID header for NewAPI / OneAPI (`/api/user/self` requires `New-Api-User` / `Rix-Api-User`).
     public var userID: String
+    public var relayFormat: RelayFormat?
+    public var relayPath: String?
     public var isEnabled: Bool
 
     public init(
@@ -65,6 +83,25 @@ public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
         return raw.hasSuffix("/") ? String(raw.dropLast()) : raw
     }
 
+    public var validBaseURL: Bool {
+        guard let url = URL(string: effectiveBaseURL), let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased(), !host.isEmpty,
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return false }
+        return scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
+    }
+
+    /// Paths are relative to the configured relay, never a second credential destination.
+    public func relayEndpoint(_ format: RelayFormat) -> String? {
+        guard validBaseURL, format != .automatic else { return nil }
+        let custom = relayFormat == format ? relayPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
+        let path = custom.isEmpty ? format.defaultPath : custom
+        guard path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\"),
+              !path.contains("?"), !path.contains("#"), !path.split(separator: "/").contains("..") else { return nil }
+        var base = effectiveBaseURL
+        if base.hasSuffix("/v1"), path.hasPrefix("/v1/") || custom.isEmpty { base.removeLast(3) }
+        return base + (path.hasSuffix("/") ? String(path.dropLast()) : path)
+    }
+
     public var maskedKey: String {
         let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count > 8 else { return trimmed.isEmpty ? "Not set" : "••••" }
@@ -75,6 +112,11 @@ public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
 }
 
 public struct AppConfig: Codable, Sendable, Equatable {
+    public static let refreshOptions = [0, 3, 5, 15, 30, 60]
+    public var refreshInterval: Duration? {
+        refreshIntervalMinutes > 0 ? .seconds(Double(refreshIntervalMinutes) * 60) : nil
+    }
+
     /// Conservative refresh cadence in minutes. 0 = Manual Only (default).
     public var refreshIntervalMinutes: Int
     public var percentageMode: PercentageDisplayMode

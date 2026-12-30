@@ -69,11 +69,9 @@ struct ProvidersView: View {
 
     private func list(_ accounts: [APIAccountConfig]) -> some View {
         PreferenceList {
-            ForEach(accounts) { item in
-                if item.id != accounts.first?.id { Divider() }
+            ReorderRows(items: accounts, move: moveProvider, kind: \.kind, name: \.effectiveDisplayName) { item, grip in
                 HStack(spacing: 12) {
-                    ProviderBrandIconView(kind: item.kind, size: 22).draggable(item.id)
-                        .help("Drag to reorder providers")
+                    grip
                     Button { editor = item } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 1) {
@@ -93,17 +91,17 @@ struct ProvidersView: View {
                     })).toggleStyle(MagpieToggle())
                     PanelAction(symbol: "chevron.right", title: "Edit \(item.effectiveDisplayName)", size: 22) { editor = item }
                 }.padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 7).frame(minHeight: 48)
-                .contentShape(Rectangle())
-                .dropDestination(for: String.self) { ids, _ in
-                    var order = entries.map(\.id)
-                    guard let id = ids.first, let from = order.firstIndex(of: id), let to = order.firstIndex(of: item.id), from != to else { return false }
-                    order.insert(order.remove(at: from), at: to)
-                    model.config.providerOrder = order
-                    model.saveConfig()
-                    return true
-                }
+                .overlay(alignment: .top) { if item.id != accounts.first?.id { Divider() } }
             }
         }
+    }
+
+    private func moveProvider(_ id: String, to target: String) {
+        var ids = entries.map(\.id)
+        guard let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target) else { return }
+        ids.insert(ids.remove(at: from), at: to)
+        model.config.providerOrder = ids
+        model.saveConfig()
     }
 
     private func subtitle(_ item: APIAccountConfig) -> String {
@@ -119,8 +117,21 @@ struct ProvidersView: View {
     }
 
     @ViewBuilder private var catalog: some View {
-        let kinds = ProviderKind.allCases.filter { query.isEmpty || $0.defaultDisplayName.localizedCaseInsensitiveContains(query) }
-        if kinds.isEmpty { Text("No matching vendors").foregroundStyle(.secondary) }
+        let kinds = ProviderKind.allCases.filter { $0 != .customRelay && (query.isEmpty || $0.defaultDisplayName.localizedCaseInsensitiveContains(query)) }
+        let custom = "Custom · API key / Access token · OpenAI-compatible · OneAPI · NewAPI · Relay · 自定义中转站"
+        if query.isEmpty || custom.localizedCaseInsensitiveContains(query) {
+            Button { editor = APIAccountConfig(kind: .customRelay, name: "") } label: {
+                HStack(spacing: 10) {
+                    ProviderBrandIconView(kind: .customRelay, size: 20)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Custom · API key or access token").fontWeight(.medium)
+                        Text("OpenAI-compatible relay, OneAPI or NewAPI").font(.system(size: 11.5)).foregroundStyle(MagpieTheme.muted)
+                    }
+                    Spacer()
+                    Image(systemName: "plus").foregroundStyle(MagpieTheme.muted)
+                }.padding(10).background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(MagpieButton(.tile))
+        } else if kinds.isEmpty { Text("No matching vendors").foregroundStyle(.secondary) }
         ForEach(ProviderCategory.allCases, id: \.self) { category in
             let matches = kinds.filter { $0.category == category }
             if !matches.isEmpty {
@@ -184,8 +195,8 @@ struct ProviderEditor: View {
     private var new: Bool { api && !model.config.apiAccounts.contains(where: { $0.id == initial.id }) }
     private var valid: Bool {
         guard api else { return true }
-        guard let url = URL(string: draft.effectiveBaseURL), let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme), url.host != nil else { return false }
+        guard draft.validBaseURL else { return false }
+        if let format = draft.relayFormat, format != .automatic, draft.relayEndpoint(format) == nil { return false }
         return !draft.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
@@ -195,7 +206,8 @@ struct ProviderEditor: View {
                 Button(new ? "‹  Add a provider" : "‹  Providers", action: cancel)
                     .buttonStyle(MagpieButton(.ghost)).padding(.leading, -7).disabled(confirmation != nil)
                 ProviderBrandIconView(kind: draft.kind, size: 20)
-                Text(initial.effectiveDisplayName).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                Text(new && initial.kind == .customRelay ? "Custom relay" : initial.effectiveDisplayName)
+                    .fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Toggle("Enabled", isOn: $draft.isEnabled).toggleStyle(MagpieToggle()).disabled(confirmation != nil)
             }.padding(.horizontal, 18).frame(minHeight: 48)
@@ -238,14 +250,16 @@ struct ProviderEditor: View {
     }
 
     @ViewBuilder private var apiFields: some View {
-        GridRow { Text("Name"); TextField(initial.kind.defaultDisplayName, text: $draft.name).editorInput() }
+        let custom = initial.kind == .customRelay
+        let keyHint = custom ? "API key or access token" : "Paste an API key"
+        GridRow { Text("Name"); TextField(custom ? "My relay" : initial.kind.defaultDisplayName, text: $draft.name).editorInput() }
         GridRow {
             Text("API key")
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Group {
-                        if reveal { TextField("Paste an API key", text: $draft.apiKey) }
-                        else { SecureField("Paste an API key", text: $draft.apiKey) }
+                        if reveal { TextField(keyHint, text: $draft.apiKey) }
+                        else { SecureField(keyHint, text: $draft.apiKey) }
                     }.focused($keyFocused)
                     PanelAction(symbol: reveal ? "eye.slash" : "eye", title: reveal ? "Hide key" : "Show key", size: 20) { reveal.toggle() }
                 }.editorInput()
@@ -253,8 +267,34 @@ struct ProviderEditor: View {
             }
         }
         GridRow { Text("Base URL"); TextField(initial.kind == .customRelay ? "https://your-relay.example" : initial.effectiveBaseURL, text: $draft.baseURL).editorInput() }
-        if initial.kind == .customRelay {
-            GridRow { Text("User ID"); TextField("Optional for NewAPI and OneAPI", text: $draft.userID).editorInput() }
+        if !draft.baseURL.isEmpty && !draft.validBaseURL {
+            GridRow { Color.clear.frame(width: 1, height: 1); Text("Use HTTPS or local HTTP without credentials, a query or a fragment.").font(.caption).foregroundStyle(MagpieTheme.red) }
+        }
+        if custom {
+            let format = draft.relayFormat ?? .automatic
+            GridRow {
+                Text("Balance")
+                Segments(options: RelayFormat.allCases, value: Binding(get: { draft.relayFormat ?? .automatic }, set: {
+                    draft.relayFormat = $0
+                    draft.relayPath = nil
+                }), title: { $0.rawValue })
+            }
+            if format != .automatic {
+                GridRow {
+                    Text(format == .billing ? "Billing prefix" : "Balance path")
+                    VStack(alignment: .leading, spacing: 3) {
+                        TextField(format.defaultPath, text: Binding(get: { draft.relayPath ?? "" }, set: { draft.relayPath = $0 })).editorInput()
+                        if draft.validBaseURL && draft.relayEndpoint(format) == nil {
+                            Text("Enter a path starting with /, not a URL.").font(.caption).foregroundStyle(MagpieTheme.red)
+                        } else if format == .billing {
+                            Text("Reads /subscription and /usage under this prefix.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            if format == .automatic || format == .user {
+                GridRow { Text("User ID"); TextField("Optional for NewAPI and OneAPI", text: $draft.userID).editorInput() }
+            }
         }
     }
 

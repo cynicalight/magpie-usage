@@ -333,6 +333,42 @@ final class MagpieUsageCoreTests: XCTestCase {
         XCTAssertEqual(UsageFormatters.formatCurrency(amount: 0.0042, currency: "USD"), "$0.0042")
     }
 
+    func testShortRefreshIntervalsSurviveRestart() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = ConfigStore(fileURL: dir.appendingPathComponent("config.json"))
+        for (minutes, seconds) in [(3, 180), (5, 300)] {
+            XCTAssertTrue(AppConfig.refreshOptions.contains(minutes))
+            try store.save(AppConfig(refreshIntervalMinutes: minutes))
+            XCTAssertEqual(store.load().refreshInterval, .seconds(seconds))
+        }
+        try store.save(AppConfig(refreshIntervalMinutes: 0))
+        XCTAssertNil(store.load().refreshInterval)
+    }
+
+    func testIndependentRelayPathsAndCredentials() throws {
+        var a = APIAccountConfig(kind: .customRelay, name: "A", apiKey: "first", baseURL: "https://a.example/v1/")
+        var b = APIAccountConfig(kind: .customRelay, name: "B", apiKey: "second", baseURL: "http://localhost:8080")
+        XCTAssertEqual(a.relayEndpoint(.billing), "https://a.example/v1/dashboard/billing")
+        XCTAssertEqual(a.relayEndpoint(.token), "https://a.example/api/usage/token")
+        a.relayFormat = .user
+        a.relayPath = "/account/quota"
+        b.relayFormat = .token
+        b.relayPath = "/balance"
+        let encoded = try JSONEncoder().encode(AppConfig(apiAccounts: [a, b]))
+        let accounts = try JSONDecoder().decode(AppConfig.self, from: encoded).apiAccounts
+        XCTAssertNotEqual(accounts[0].id, accounts[1].id)
+        XCTAssertEqual(accounts, [a, b])
+        XCTAssertEqual(accounts[0].relayEndpoint(.user), "https://a.example/v1/account/quota")
+        XCTAssertEqual(accounts[1].relayEndpoint(.token), "http://localhost:8080/balance")
+        for invalid in ["https://other.example", "//other.example", "/../outside", "/bad?query", "/bad#fragment"] {
+            a.relayPath = invalid
+            XCTAssertNil(a.relayEndpoint(.user))
+        }
+        b.baseURL = "http://other.example"
+        XCTAssertNil(b.relayEndpoint(.token))
+    }
+
     func testConfigStoreRoundTrip() throws {
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("magpie-usage-test-\(UUID().uuidString)")

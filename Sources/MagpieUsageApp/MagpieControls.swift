@@ -68,18 +68,6 @@ struct MagpieButton: ButtonStyle {
     }
 }
 
-/// Keep the native menu and keyboard navigation, without the AppKit popup bezel.
-struct MagpieMenuTrigger: ViewModifier {
-    @State private var hover = false
-    func body(content: Content) -> some View {
-        content.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .font(.system(size: 12)).foregroundStyle(hover ? MagpieTheme.fg : MagpieTheme.fg2)
-            .padding(.leading, 9).padding(.trailing, 6).frame(height: 24)
-            .background(hover ? MagpieTheme.pillHover : MagpieTheme.pill, in: RoundedRectangle(cornerRadius: 7))
-            .onHover { hover = $0 }
-    }
-}
-
 struct MagpieToggle: ToggleStyle {
     var checkbox = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -268,11 +268,10 @@ final class UsageViewModel {
     private func scheduleAutoRefresh() {
         autoRefreshTask?.cancel()
         autoRefreshTask = nil
-        let minutes = config.refreshIntervalMinutes
-        guard minutes > 0 else { return }
+        guard let interval = config.refreshInterval else { return }
         autoRefreshTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(minutes * 60))
+                try? await Task.sleep(for: interval)
                 guard !Task.isCancelled else { break }
                 self?.refreshAll()
             }

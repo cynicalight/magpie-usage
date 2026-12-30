@@ -125,10 +125,10 @@ struct QuickPanelView: View {
             }
             Text("Hiding applies only to this panel. Drag a logo to reorder, or use Option and the arrow keys.")
                 .font(.system(size: 11.5)).foregroundStyle(MagpieTheme.muted).fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
-            ForEach(ordered) { item in
+            ReorderRows(items: ordered, spacing: 6, move: { model.move($0, to: $1, in: \.panelOrder) }, kind: \.kind, name: \.displayName) { item, grip in
                 let hidden = model.config.hiddenPanelIDs?.contains(item.id) == true
                 HStack(spacing: 10) {
-                    OrderHandle(model: model, item: item, order: \.panelOrder)
+                    grip
                     Text(item.displayName).opacity(hidden ? 0.5 : 1)
                     Spacer()
                     if hidden { Text("Hidden").font(.caption).foregroundStyle(.secondary) }
@@ -140,42 +140,8 @@ struct QuickPanelView: View {
                     }.buttonStyle(PanelPill())
                 }
                 .padding(.horizontal, 12).padding(.vertical, 7).background(MagpieTheme.card, in: RoundedRectangle(cornerRadius: 10))
-                .dropDestination(for: String.self) { ids, _ in
-                    guard let id = ids.first else { return false }
-                    model.move(id, to: item.id, in: \.panelOrder)
-                    return true
-                }
             }
         }
-    }
-}
-
-struct OrderHandle: View {
-    let model: UsageViewModel
-    let item: ProviderSnapshot
-    let order: WritableKeyPath<AppConfig, [String]?>
-
-    var body: some View {
-        ProviderBrandIconView(kind: item.kind, size: 16).frame(width: 22, height: 22)
-            .contentShape(Rectangle()).draggable(item.id).focusable()
-            .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                guard press.modifiers.contains(.option) else { return .ignored }
-                move(press.key == .upArrow ? -1 : 1)
-                return .handled
-            }
-            .contextMenu {
-                Button("Move up") { move(-1) }.buttonStyle(.plain)
-                Button("Move down") { move(1) }.buttonStyle(.plain)
-            }
-            .accessibilityLabel("Arrange \(item.displayName)")
-            .accessibilityAdjustableAction { move($0 == .increment ? -1 : 1) }
-            .help("Drag to reorder · Option + arrow keys to move")
-    }
-
-    private func move(_ delta: Int) {
-        let items = model.ordered(by: model.config[keyPath: order])
-        guard let i = items.firstIndex(where: { $0.id == item.id }), items.indices.contains(i + delta) else { return }
-        model.move(item.id, to: items[i + delta].id, in: order)
     }
 }
 

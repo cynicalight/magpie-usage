@@ -26,7 +26,7 @@ public struct APIBalanceClient: Sendable {
         }
 
         let base = account.effectiveBaseURL
-        guard isAllowedBaseURL(base) else {
+        guard account.validBaseURL else {
             return ProviderSnapshot(
                 id: account.id,
                 kind: account.kind,
@@ -154,29 +154,37 @@ public struct APIBalanceClient: Sendable {
     private func fetchCustomRelay(account: APIAccountConfig, base: String, key: String) async throws -> ProviderSnapshot {
         let userID = account.userID.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // 1. If User ID is provided, try NewAPI / OneAPI `/api/user/self` first.
-        if !userID.isEmpty {
-            if let data = try? await get(
-                urlString: "\(base)/api/user/self",
-                bearer: key,
-                extraHeaders: [
-                    "New-Api-User": userID,
-                    "Rix-Api-User": userID
-                ]
-            ), let summary = try? APIBalanceParsers.parseOneAPIUserSelf(data) {
+        let format = account.relayFormat ?? .automatic
+        func endpoint(_ kind: RelayFormat) throws -> String {
+            guard let path = account.relayEndpoint(kind) else {
+                throw APIBalanceParseError.invalidResponse("Invalid relay balance path")
+            }
+            return path
+        }
+
+        // An explicit choice must never silently fall through to a different protocol.
+        if format == .user || (format == .automatic && !userID.isEmpty) {
+            do {
+                let headers = userID.isEmpty ? [:] : ["New-Api-User": userID, "Rix-Api-User": userID]
+                let data = try await get(urlString: endpoint(.user), bearer: key, extraHeaders: headers)
+                let summary = try APIBalanceParsers.parseOneAPIUserSelf(data)
                 return makeBalanceSnapshot(account: account, badge: "NewAPI", host: base, balance: summary)
+            } catch where format == .automatic && !Task.isCancelled {
+                // Older relays only expose token usage.
+            }
+        }
+        if format == .token || format == .automatic {
+            do {
+                let data = try await get(urlString: endpoint(.token), bearer: key)
+                let summary = try APIBalanceParsers.parseOneAPITokenUsage(data)
+                return makeBalanceSnapshot(account: account, badge: "OneAPI", host: base, balance: summary)
+            } catch where format == .automatic && !Task.isCancelled {
+                // OpenAI-compatible relays expose a pair of billing endpoints.
             }
         }
 
-        // 2. Try OneAPI `/api/usage/token` (works with standard sk- API keys on many OneAPI/NewAPI relays).
-        if let tokenData = try? await get(urlString: "\(base)/api/usage/token", bearer: key),
-           let summary = try? APIBalanceParsers.parseOneAPITokenUsage(tokenData)
-        {
-            return makeBalanceSnapshot(account: account, badge: "OneAPI", host: base, balance: summary)
-        }
-
-        // 3. Fallback: classic OpenAI-compatible billing endpoints.
-        let subData = try await get(urlString: "\(base)/v1/dashboard/billing/subscription", bearer: key)
+        let billing = try endpoint(.billing)
+        let subData = try await get(urlString: "\(billing)/subscription", bearer: key)
         let df = DateFormatter()
         df.locale = Locale(identifier: "en_US_POSIX")
         df.timeZone = TimeZone(identifier: "UTC")
@@ -184,7 +192,7 @@ public struct APIBalanceClient: Sendable {
         let startStr = df.string(from: Self.startOfCurrentMonthUTC())
         let endStr = df.string(from: Date().addingTimeInterval(86_400))
         let usageData = try? await get(
-            urlString: "\(base)/v1/dashboard/billing/usage?start_date=\(startStr)&end_date=\(endStr)",
+            urlString: "\(billing)/usage?start_date=\(startStr)&end_date=\(endStr)",
             bearer: key
         )
         let summary = try APIBalanceParsers.parseOpenAICompatibleBilling(
@@ -243,15 +251,6 @@ public struct APIBalanceClient: Sendable {
             throw APIBalanceParseError.apiError("HTTP \(http.statusCode)")
         }
         return data
-    }
-
-    private func isAllowedBaseURL(_ raw: String) -> Bool {
-        guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased() else {
-            return false
-        }
-        if scheme == "https" { return true }
-        if scheme == "http" && (host == "localhost" || host == "127.0.0.1") { return true }
-        return false
     }
 
     private static func startOfCurrentMonthUTC() -> Date {

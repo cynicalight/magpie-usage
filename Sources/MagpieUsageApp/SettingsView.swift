@@ -93,39 +93,27 @@ struct SettingsView: View {
     }
 
     private var cadence: some View {
-        Segments(options: [0, 15, 30, 60], value: binding(\.refreshIntervalMinutes), title: { $0 == 0 ? "Manual" : "\($0) min" })
+        Segments(options: AppConfig.refreshOptions, value: binding(\.refreshIntervalMinutes), title: { $0 == 0 ? "Manual" : "\($0) min" })
     }
 
     private var allowances: some View {
         let items = model.ordered(by: model.config.menuBarOrder)
         let visible = items.filter { model.config.hiddenMenuBarIDs?.contains($0.id) != true }
         return PreferenceList {
-            Preference("Allowances in the menu bar", "Choose providers and drag their logos to change the order.") {
+            Preference("Allowances in the menu bar", "Select providers and drag the handles to reorder them.") {
                 if items.isEmpty { Button("Add a provider") { section = .providers }.buttonStyle(MagpieButton(.primary)) }
-                else {
-                    Menu {
-                        ForEach(items) { item in
-                            Toggle(item.displayName, isOn: visibleBinding(item.id))
-                        }
-                    } label: { Label(visible.isEmpty ? "Off" : "\(visible.count) shown", systemImage: "chevron.down").labelStyle(.titleAndIcon) }
-                    .modifier(MagpieMenuTrigger())
-                }
             }
-            ForEach(items) { item in
-                Divider()
-                HStack(spacing: 9) {
-                    OrderHandle(model: model, item: item, order: \.menuBarOrder)
-                    Toggle(item.displayName, isOn: visibleBinding(item.id)).toggleStyle(MagpieToggle(checkbox: true))
-                    Spacer(minLength: 4)
-                    if item.windows.count > 1 && visibleBinding(item.id).wrappedValue && model.config.showMenuBarPercentage {
-                        windowPicker(item)
-                    }
-                }
-                .padding(.horizontal, 12).frame(minHeight: 36).contentShape(Rectangle())
-                .dropDestination(for: String.self) { ids, _ in
-                    guard let id = ids.first else { return false }
-                    model.move(id, to: item.id, in: \.menuBarOrder)
-                    return true
+            ReorderRows(items: items, move: { model.move($0, to: $1, in: \.menuBarOrder) }, kind: \.kind, name: \.displayName) { item, grip in
+                VStack(spacing: 0) {
+                    Divider()
+                    HStack(spacing: 9) {
+                        grip
+                        Toggle(item.displayName, isOn: visibleBinding(item.id)).toggleStyle(MagpieToggle(checkbox: true))
+                        Spacer(minLength: 4)
+                        if item.windows.count > 1 && visibleBinding(item.id).wrappedValue && model.config.showMenuBarPercentage {
+                            WindowPicker(item: item, model: model)
+                        }
+                    }.padding(.horizontal, 12).frame(minHeight: 36)
                 }
             }
             if !visible.isEmpty {
@@ -177,28 +165,6 @@ struct SettingsView: View {
         })
     }
 
-    private func windowPicker(_ item: ProviderSnapshot) -> some View {
-        let all = Set(item.windows.map(\.id))
-        let selected = item.selectedWindows(in: model.config) ?? all
-        return Menu {
-            Button("All windows") { model.config.menuBarWindows?[item.id] = nil; model.saveConfig() }.buttonStyle(.plain)
-            Divider()
-            ForEach(item.windows) { window in
-                Toggle(window.title, isOn: Binding(get: {
-                    item.selectedWindows(in: model.config)?.contains(window.id) ?? true
-                }, set: { on in
-                    var picks = model.config.menuBarWindows ?? [:]
-                    var ids = (item.selectedWindows(in: model.config) ?? all).intersection(all)
-                    if on { ids.insert(window.id) } else { ids.remove(window.id) }
-                    picks[item.id] = ids.isEmpty || ids == all ? nil : ids
-                    binding(\.menuBarWindows).wrappedValue = picks
-                }))
-            }
-        } label: {
-            Label(selected == all ? "All windows" : "\(selected.intersection(all).count) of \(all.count) windows", systemImage: "chevron.down").labelStyle(.titleAndIcon)
-        }.modifier(MagpieMenuTrigger()).help("Menu bar windows")
-    }
-
     private var about: some View {
         PreferenceList {
             Preference("Magpie Usage", "Read-only usage and balance monitoring. No gateway or telemetry.") {
@@ -218,6 +184,59 @@ struct SettingsView: View {
         Preference(title, (url.path as NSString).abbreviatingWithTildeInPath) {
             PanelAction(symbol: "folder", title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         }
+    }
+}
+
+private struct WindowPicker: View {
+    let item: ProviderSnapshot
+    let model: UsageViewModel
+    @State private var open = false
+
+    private var all: Set<String> { Set(item.windows.map(\.id)) }
+    private var selected: Set<String> { item.selectedWindows(in: model.config)?.intersection(all) ?? all }
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 5) {
+                Text(selected == all ? "All windows" : "\(selected.count) of \(all.count) windows")
+                Image(systemName: "chevron.down").font(.system(size: 10))
+            }
+        }
+        .buttonStyle(MagpieButton(.secondary)).fixedSize().help("Menu bar windows")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(item.displayName).fontWeight(.medium)
+                    Spacer()
+                    Button("Select all") { save(all) }.buttonStyle(MagpieButton(.ghost)).disabled(selected == all)
+                    PanelAction(symbol: "xmark", title: "Close", size: 20) { open = false }
+                        .keyboardShortcut(.cancelAction)
+                }
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(item.windows) { window in
+                            Toggle(window.title, isOn: Binding(get: { selected.contains(window.id) }, set: { on in
+                                var ids = selected
+                                if on { ids.insert(window.id) } else { ids.remove(window.id) }
+                                save(ids)
+                            }))
+                            .toggleStyle(MagpieToggle(checkbox: true))
+                            .disabled(selected.count == 1 && selected.contains(window.id))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }.frame(height: min(260, CGFloat(item.windows.count) * 28)).scrollBounceBehavior(.basedOnSize)
+            }.padding(12).frame(width: 268)
+                .onExitCommand { open = false }
+        }
+    }
+
+    private func save(_ ids: Set<String>) {
+        var picks = model.config.menuBarWindows ?? [:]
+        picks[item.id] = ids == all ? nil : ids
+        model.config.menuBarWindows = picks
+        model.saveConfig()
     }
 }
 

@@ -17,7 +17,7 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
   - Uses **only** the official, unmodified `agy` CLI (`>= 1.5.22`) read-only command `agy usage --json`, or an opt-in passive `statusLine` JSON snapshot.
   - Runs with closed stdin, private temp working directory, `AGY_CLI_DISABLE_AUTO_UPDATE=true`, browser-launch guards (`BROWSER=/usr/bin/false`), 30s timeout, and 1 MiB output cap.
   - **Zero** third-party Google OAuth, **zero** cookie/token extraction, **zero** local internal RPC port probing, and **zero** direct Google internal HTTP requests.
-  - Conservative default refresh cadence (**Manual Only** by default; optional 15m / 30m / 60m intervals).
+  - Manual refresh by default. General and Allowances offer 3, 5, 15, 30 and 60 minute intervals.
 - **Local-Only Storage**: Configuration and API keys are saved strictly on-device at `~/.config/magpie-usage/config.json` with `0600` permissions.
 
 ## Supported Providers
@@ -34,7 +34,7 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 - **MiniMax** (Coding Plan `/v1/api/openplatform/coding_plan/remains`)
 - **OpenAI API** (Admin API Key `/v1/organization/costs`)
 - **Anthropic API** (Admin API Key `/v1/organizations/cost_report`)
-- **Custom OpenAI-Compatible / OneAPI / NewAPI Relay** (`/api/user/self` with optional `New-Api-User` header, `/api/usage/token`, and `/v1/dashboard/billing/subscription` + `/usage`)
+- **Custom OpenAI-Compatible / OneAPI / NewAPI Relay**: choose **Providers → Add a provider → Custom** once per relay. Enter the display name, HTTPS base URL and API key or access token. Auto tries `/api/user/self` when a user ID is present, then `/api/usage/token`, then OpenAI billing. Select a specific format to override its path (OpenAI appends `/subscription` and `/usage` to the billing prefix). Only send credentials to a relay you trust.
 
 ## Build, Test & Install (macOS 14+)
 
