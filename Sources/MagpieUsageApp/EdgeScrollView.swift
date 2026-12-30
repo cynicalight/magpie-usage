@@ -32,10 +32,15 @@ struct EdgeScrollView<Content: View>: View {
     }
 
     private func blur(edge: Edge.Set) -> some View {
-        Rectangle().fill(.ultraThinMaterial)
-            .frame(height: 20)
-            .mask(LinearGradient(colors: [.black, .clear], startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top))
-            .opacity(edges.contains(edge) ? 1 : 0)
-            .allowsHitTesting(false)
+        ZStack {
+            ForEach([24, 16, 8], id: \.self) { height in
+                Rectangle().fill(.ultraThinMaterial)
+                    .frame(height: CGFloat(height))
+                    .mask(LinearGradient(colors: [.black, .clear], startPoint: edge == .top ? .top : .bottom, endPoint: edge == .top ? .bottom : .top))
+                    .frame(height: 24, alignment: edge == .top ? .top : .bottom)
+            }
+        }
+        .opacity(edges.contains(edge) ? 1 : 0)
+        .allowsHitTesting(false)
     }
 }

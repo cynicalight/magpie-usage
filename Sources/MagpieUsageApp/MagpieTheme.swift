@@ -17,10 +17,13 @@ enum MagpieTheme {
     }
 
     // True frosted-glass tray panel surfaces (never opaque — lets NSVisualEffectView shine through!)
+    static let panelRadius: CGFloat = 16
+    static let panelShape = RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
     static let panelTint     = dynamic(light: 0xF2F2F5, dark: 0x1B1C20, lightAlpha: 0.08, darkAlpha: 0.12)
     static let panelRim      = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.14)
     static let card          = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.38, darkAlpha: 0.075)
-    static let cardHover     = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.50, darkAlpha: 0.11)
+    static let tabTrack      = dynamic(light: 0x18181B, dark: 0x09090B, lightAlpha: 0.055, darkAlpha: 0.27)
+    static let tabSelection  = dynamic(light: 0xFFFFFF, dark: 0x434347)
     static let cardSub       = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.42, darkAlpha: 0.05)
     static let cardBorder    = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.11)
 
@@ -45,7 +48,7 @@ enum MagpieTheme {
 
     // Semantic tokens
     static let accent        = dynamic(light: 0x4F46E5, dark: 0xA5B4FC)
-    static let accentSoft    = dynamic(light: 0x4F46E5, dark: 0xA5B4FC, lightAlpha: 0.12, darkAlpha: 0.18)
+    static let accentSoft    = accent.opacity(0.10)
     static let green         = dynamic(light: 0x189A58, dark: 0x6FD99B)
     static let greenSoft     = dynamic(light: 0x189A58, dark: 0x6FD99B, lightAlpha: 0.14, darkAlpha: 0.18)
     static let amber         = dynamic(light: 0xB45309, dark: 0xF2B544)
@@ -84,6 +87,35 @@ enum MagpieTheme {
         case .miniMax: return c4
         case .customRelay: return c7
         }
+    }
+}
+
+struct PanelAction: View {
+    let symbol: String
+    let title: String
+    var busy = false
+    var size: CGFloat = 28
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.48, weight: .medium))
+                .foregroundStyle(busy ? MagpieTheme.accent : (hovered ? MagpieTheme.fg : MagpieTheme.fg2))
+                .rotationEffect(.degrees(busy && !reduceMotion ? 360 : 0))
+                .animation(busy && !reduceMotion ? .linear(duration: 0.85).repeatForever(autoreverses: false) : nil, value: busy)
+                .frame(width: size, height: size)
+                .background(hovered ? MagpieTheme.accentSoft : .clear, in: Circle())
+                .contentShape(Circle())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .disabled(busy)
+        .accessibilityLabel(title)
+        .help(title)
     }
 }
 

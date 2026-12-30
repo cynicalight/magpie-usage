@@ -35,7 +35,9 @@ struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .padding(.top, 42)
             .frame(width: 184)
+            .scrollIndicators(.hidden)
             .background(FrostedGlassView(material: .sidebar))
+            .shadow(color: .black.opacity(0.04), radius: 4, x: 1)
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -73,6 +75,7 @@ struct SettingsView: View {
             }
             .background(MagpieTheme.settingsCanvas)
         }
+        .tint(MagpieTheme.accent)
         .sheet(item: $editing) { account in
             APIAccountEditorSheet(account: account, isNew: !model.config.apiAccounts.contains { $0.id == account.id }) { updated in
                 if let index = model.config.apiAccounts.firstIndex(where: { $0.id == updated.id }) {
@@ -88,6 +91,7 @@ struct SettingsView: View {
         .alert("Remove account?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { account in
             Button("Remove", role: .destructive) {
                 model.config.apiAccounts.removeAll { $0.id == account.id }
+                model.config.hiddenMenuBarIDs?.remove(account.id)
                 model.saveConfig()
             }
             Button("Cancel", role: .cancel) {}
@@ -118,14 +122,35 @@ struct SettingsView: View {
                 }
             }
             Divider()
-            SettingsRow("Quota display", "Applies to cards and the menu bar ring.") {
+            SettingsRow("Quota display", "Applies to cards and menu bar values.") {
                 Picker("Quota display", selection: preference(\.percentageMode)) {
                     ForEach(PercentageDisplayMode.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             }
+        }
+        SettingsGroup("Menu bar") {
+            SettingsRow("Providers", "Choose which logos appear in the menu bar.") {
+                Menu {
+                    ForEach(model.snapshots) { snapshot in
+                        Toggle(snapshot.displayName, isOn: Binding(get: {
+                            model.config.hiddenMenuBarIDs?.contains(snapshot.id) != true
+                        }, set: { visible in
+                            var hidden = model.config.hiddenMenuBarIDs ?? []
+                            if visible { hidden.remove(snapshot.id) } else { hidden.insert(snapshot.id) }
+                            model.config.hiddenMenuBarIDs = hidden
+                            model.saveConfig()
+                        }))
+                    }
+                } label: {
+                    let visible = model.snapshots.filter { model.config.hiddenMenuBarIDs?.contains($0.id) != true }
+                    Text("\(visible.count) of \(model.snapshots.count) shown")
+                }
+                .menuStyle(.borderedButton)
+                .disabled(model.snapshots.isEmpty)
+            }
             Divider()
-            SettingsRow("Show percentage beside the ring") {
-                Toggle("Show percentage", isOn: preference(\.showMenuBarPercentage))
+            SettingsRow("Show percentages and balances") {
+                Toggle("Show values", isOn: preference(\.showMenuBarPercentage))
             }
         }
         SettingsGroup("Antigravity") {
@@ -149,7 +174,7 @@ struct SettingsView: View {
     }
 
     private var subscriptions: some View {
-        SettingsGroup("Local subscriptions") {
+        SettingsGroup("Subscription monitoring") {
             ForEach(ProviderKind.subscriptionKinds) { kind in
                 if kind != ProviderKind.subscriptionKinds.first { Divider() }
                 SettingsRow(kind.defaultDisplayName, kind == .antigravity ? "Official agy CLI (1.5.22 or later) or passive statusLine." : "Read-only via CodexBar CLI.", icon: kind) {
@@ -175,9 +200,8 @@ struct SettingsView: View {
                     if account.id != model.config.apiAccounts.first?.id { Divider() }
                     SettingsRow(account.effectiveDisplayName, "\(account.kind.defaultDisplayName) · \(account.maskedKey)", icon: account.kind) {
                         HStack(spacing: 12) {
-                            Button("Edit") { editing = account }
-                            Button("Remove", systemImage: "trash", role: .destructive) { deleting = account }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove account")
+                            PanelAction(symbol: "pencil", title: "Edit account") { editing = account }
+                            PanelAction(symbol: "trash", title: "Remove account") { deleting = account }
                             Toggle(account.effectiveDisplayName, isOn: Binding(get: { account.isEnabled }, set: { enabled in
                                 guard let i = model.config.apiAccounts.firstIndex(where: { $0.id == account.id }) else { return }
                                 model.config.apiAccounts[i].isEnabled = enabled
@@ -210,7 +234,7 @@ struct SettingsView: View {
 
     private func fileRow(_ title: String, _ url: URL) -> some View {
         SettingsRow(title, (url.path as NSString).abbreviatingWithTildeInPath) {
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            PanelAction(symbol: "folder", title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         }
     }
 }
@@ -226,12 +250,13 @@ private struct SettingsGroup<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).padding(.leading, 2)
+            Text(title).font(.callout.weight(.semibold)).foregroundStyle(MagpieTheme.fg2).padding(.leading, 3)
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
-                .background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 12))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MagpieTheme.line, lineWidth: 0.5))
+                .background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(MagpieTheme.cardBorder, lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.025), radius: 2, y: 1)
         }
     }
 }

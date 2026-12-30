@@ -6,6 +6,25 @@ import SwiftUI
 final class FrostedTrayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    // WindowServer composites behind-window material separately from the view layer.
+    // Stretch only the center strip, preserving the continuous corners at any height.
+    static func materialMask() -> NSImage {
+        let inset = MagpieTheme.panelRadius * 2
+        let side = inset * 2 + 1
+        let size = NSSize(width: side, height: side)
+        let path = MagpieTheme.panelShape.path(in: CGRect(origin: .zero, size: size)).cgPath
+        let mask = NSImage(size: size, flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.addPath(path)
+            context.setFillColor(NSColor.black.cgColor)
+            context.fillPath()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+        mask.resizingMode = .stretch
+        return mask
+    }
 }
 
 @main
@@ -32,14 +51,13 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
 
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.image = Self.makeRingGaugeImage(fraction: nil, severity: .unknown)
-            button.imagePosition = .imageLeading
             button.target = self
             button.action = #selector(togglePanel(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.toolTip = "Magpie Usage"
         }
         self.statusItem = statusItem
+        applyStatusBarState(vm.statusBarState)
 
         vm.onStatusBarUpdate = { [weak self] state in
             self?.applyStatusBarState(state)
@@ -83,9 +101,11 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 16
+        effectView.layer?.backgroundColor = NSColor.clear.cgColor
+        effectView.layer?.cornerRadius = MagpieTheme.panelRadius
         effectView.layer?.cornerCurve = .continuous
         effectView.layer?.masksToBounds = true
+        effectView.maskImage = FrostedTrayPanel.materialMask()
         effectView.autoresizingMask = [.width, .height]
 
         let rootView = QuickPanelView(
@@ -130,6 +150,7 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: idealHeight), display: true)
         NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
+        panel.invalidateShadow()
 
         installDismissMonitors()
     }
@@ -166,85 +187,18 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: - Menu Bar Ring Gauge Icon
+    // MARK: - Menu bar provider
 
-    private func applyStatusBarState(_ state: StatusBarDisplayState) {
+    private func applyStatusBarState(_ cells: [MenuBarCell]) {
         guard let button = statusItem?.button else { return }
-        button.image = Self.makeRingGaugeImage(fraction: state.ringFraction, severity: state.severity)
-        if let label = state.label, !label.isEmpty {
-            button.imagePosition = .imageLeading
-            button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-            button.title = label
-        } else {
-            button.imagePosition = .imageOnly
-            button.title = ""
-        }
+        button.image = MenuBarImage.render(cells)
+        button.imagePosition = .imageOnly
+        let summary = cells.map { ([$0.name] + $0.rows).joined(separator: " ") }.joined(separator: "\n")
+        button.toolTip = summary.isEmpty ? "Magpie Usage" : summary
+        button.setAccessibilityLabel(button.toolTip)
     }
 
-    /// Crisp 18x18 vector circular progress ring gauge for the macOS menu bar (`NSStatusItem`).
-    /// Uses monochrome template rendering when healthy/idle so it adapts natively to macOS Light & Dark menu bars,
-    /// and subtle semantic amber/red stroke when quota is low.
-    private static func makeRingGaugeImage(fraction: Double?, severity: QuotaSeverity) -> NSImage {
-        let size = NSSize(width: 18, height: 18)
-        let useColorTint = (severity == .warning || severity == .critical)
-
-        let image = NSImage(size: size, flipped: false) { rect in
-            let center = NSPoint(x: rect.midX, y: rect.midY)
-            let radius: CGFloat = 7
-            let lineWidth: CGFloat = 2.0
-
-            let trackColor: NSColor
-            let arcColor: NSColor
-            if useColorTint {
-                let semantic = severity == .critical ? NSColor.systemRed : NSColor.systemOrange
-                trackColor = semantic.withAlphaComponent(0.26)
-                arcColor = semantic
-            } else {
-                trackColor = NSColor.black.withAlphaComponent(0.25)
-                arcColor = NSColor.black
-            }
-
-            // Full subtle circular track
-            let trackPath = NSBezierPath(ovalIn: rect.insetBy(dx: 2, dy: 2))
-            trackPath.lineWidth = lineWidth
-            trackColor.setStroke()
-            trackPath.stroke()
-
-            if let fraction {
-                let clamped = min(max(fraction, 0.0), 1.0)
-                if clamped == 1 {
-                    arcColor.setStroke()
-                    trackPath.stroke()
-                } else if clamped > 0 {
-                    let startAngle: CGFloat = 90.0
-                    let endAngle: CGFloat = startAngle - CGFloat(clamped * 360.0)
-                    let arcPath = NSBezierPath()
-                    arcPath.appendArc(
-                        withCenter: center,
-                        radius: radius,
-                        startAngle: startAngle,
-                        endAngle: endAngle,
-                        clockwise: true
-                    )
-                    arcPath.lineWidth = lineWidth
-                    arcPath.lineCapStyle = clamped > 0.95 || clamped < 0.05 ? .butt : .round
-                    arcColor.setStroke()
-                    arcPath.stroke()
-                }
-            } else {
-                // Idle / loading: crisp center dot inside the ring
-                let dot = NSBezierPath(ovalIn: NSRect(x: center.x - 1.6, y: center.y - 1.6, width: 3.2, height: 3.2))
-                arcColor.withAlphaComponent(0.65).setFill()
-                dot.fill()
-            }
-            return true
-        }
-
-        image.isTemplate = !useColorTint
-        return image
-    }
-
-    // MARK: - Modern Frosted-Sidebar Settings Window
+    // MARK: - Settings window
 
     private func openSettings() {
         closePanel()
@@ -257,7 +211,7 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 548),
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: min(620, (NSScreen.main?.visibleFrame.height ?? 760) * 0.85)),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )

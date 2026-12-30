@@ -79,6 +79,8 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var refreshIntervalMinutes: Int
     public var percentageMode: PercentageDisplayMode
     public var showMenuBarPercentage: Bool
+    /// Older configurations omit this key and show all enabled providers.
+    public var hiddenMenuBarIDs: Set<String>?
     public var appearance: AppAppearance
     public var antigravitySourceMode: AntigravitySourceMode
     public var antigravityCLIPath: String

@@ -346,6 +346,9 @@ final class MagpieUsageCoreTests: XCTestCase {
             APIAccountConfig(kind: .deepSeek, name: "My DeepSeek", apiKey: "sk-1234567890abcdef")
         ]
         try store.save(cfg)
+        XCTAssertEqual(store.load(), cfg, "Configurations without menu bar preferences must retain their accounts")
+        cfg.hiddenMenuBarIDs = [cfg.apiAccounts[0].id]
+        try store.save(cfg)
 
         let loaded = store.load()
         XCTAssertEqual(loaded, cfg)

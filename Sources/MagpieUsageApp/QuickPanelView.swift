@@ -8,8 +8,8 @@ struct QuickPanelView: View {
     let onQuit: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hoverRefresh = false
-    @State private var hoverSettings = false
+    @Namespace private var tabs
+    @State private var hoveredTab: PanelFilter?
     @State private var hoverMode = false
 
     var body: some View {
@@ -18,14 +18,10 @@ struct QuickPanelView: View {
 
             segmentedBar
                 .padding(.horizontal, 12)
-                .padding(.bottom, 9)
-
-            Rectangle()
-                .fill(MagpieTheme.line)
-                .frame(height: 0.5)
+                .padding(.bottom, 2)
 
             EdgeScrollView {
-                LazyVStack(spacing: 9) {
+                LazyVStack(spacing: 12) {
                     if model.selectedFilter != .balances {
                         UsageCurveChartView(pacingSeries: model.pacingSeries)
                     }
@@ -59,18 +55,13 @@ struct QuickPanelView: View {
             }
             .id(model.selectedFilter)
 
-            Rectangle()
-                .fill(MagpieTheme.line)
-                .frame(height: 0.5)
-
             footerBar
         }
         .frame(width: 440)
         .background(MagpieTheme.panelTint)
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(MagpieTheme.panelRim, lineWidth: 0.5)
-        )
+        // NSVisualEffectView.maskImage masks the material, not its hosted subviews.
+        .clipShape(MagpieTheme.panelShape)
+        .overlay(MagpieTheme.panelShape.strokeBorder(MagpieTheme.panelRim, lineWidth: 0.5))
     }
 
     // MARK: - Top Header Bar
@@ -78,9 +69,10 @@ struct QuickPanelView: View {
     private var headerBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
+                let lowest = model.lowestVisibleRemaining
                 MiniHeaderRingView(
-                    fraction: model.statusBarState.ringFraction,
-                    severity: model.statusBarState.severity
+                    fraction: lowest.map { model.config.percentageMode == .remaining ? $0 : 1 - $0 },
+                    severity: QuotaSeverity.from(remainingFraction: lowest)
                 )
                 Text("Magpie Usage")
                     .font(.system(size: 13, weight: .semibold))
@@ -103,70 +95,62 @@ struct QuickPanelView: View {
                 model.togglePercentageMode()
             } label: {
                 Text(model.config.percentageMode == .remaining ? "LEFT" : "USED")
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .tracking(0.4)
-                    .foregroundStyle(hoverMode ? MagpieTheme.fg : MagpieTheme.muted)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(
-                        Capsule()
-                            .fill(hoverMode ? MagpieTheme.pillHover : MagpieTheme.pill)
-                    )
+                    .foregroundStyle(hoverMode ? MagpieTheme.accent : MagpieTheme.fg2)
+                    .frame(width: 48, height: 24)
+                    .background(hoverMode ? MagpieTheme.accentSoft : MagpieTheme.card, in: Capsule())
+                    .overlay(Capsule().strokeBorder(MagpieTheme.cardBorder, lineWidth: 0.5))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hoverMode)
             }
             .buttonStyle(.plain)
             .onHover { hoverMode = $0 }
-            .help("Toggle Remaining % / Used %")
+            .help("Switch between remaining and used quota")
 
-            Button(action: { model.refreshAll() }) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(model.isRefreshing ? MagpieTheme.accent : (hoverRefresh ? MagpieTheme.fg : MagpieTheme.fg2))
-                    .rotationEffect(.degrees(model.isRefreshing ? 360 : 0))
-                    .animation(
-                        model.isRefreshing && !reduceMotion
-                            ? .linear(duration: 0.85).repeatForever(autoreverses: false)
-                            : nil,
-                        value: model.isRefreshing
-                    )
-                    .frame(width: 24, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(hoverRefresh ? MagpieTheme.pill : Color.clear)
-                    )
+            HStack(spacing: 2) {
+                PanelAction(symbol: "arrow.clockwise", title: "Refresh all providers", busy: model.isRefreshing, action: model.refreshAll)
+                PanelAction(symbol: "gearshape", title: "Settings", action: onOpenSettings)
+                    .keyboardShortcut(",", modifiers: .command)
             }
-            .buttonStyle(.plain)
-            .onHover { hoverRefresh = $0 }
-            .help("Refresh all providers")
-
-            Button(action: onOpenSettings) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(hoverSettings ? MagpieTheme.fg : MagpieTheme.fg2)
-                    .frame(width: 24, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(hoverSettings ? MagpieTheme.pill : Color.clear)
-                    )
-            }
-            .buttonStyle(.plain)
-            .onHover { hoverSettings = $0 }
-            .help("Settings")
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 11)
-        .padding(.bottom, 8)
+        .padding(.leading, 17)
+        .padding(.trailing, 12)
+        .padding(.vertical, 10)
     }
 
     // MARK: - Segmented Control (.seg)
 
     private var segmentedBar: some View {
-        Picker("Providers", selection: $model.selectedFilter) {
+        HStack(spacing: 0) {
             ForEach(PanelFilter.allCases) { tab in
-                Text(tab.rawValue).tag(tab)
+                let selected = model.selectedFilter == tab
+                Button { model.selectedFilter = tab } label: {
+                    Text(tab.rawValue)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(selected || hoveredTab == tab ? MagpieTheme.fg : MagpieTheme.muted)
+                        .frame(maxWidth: .infinity, minHeight: 27)
+                        .background {
+                            if selected {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(MagpieTheme.tabSelection)
+                                    .shadow(color: .black.opacity(0.10), radius: 1.5, y: 0.75)
+                                    .matchedGeometryEffect(id: "selection", in: tabs)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering in
+                    if hovering { hoveredTab = tab }
+                    else if hoveredTab == tab { hoveredTab = nil }
+                }
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+        .padding(3)
+        .background(MagpieTheme.tabTrack, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.92), value: model.selectedFilter)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hoveredTab)
     }
 
     // MARK: - Summary Strip (.quota-all.pq-all)
@@ -177,13 +161,13 @@ struct QuickPanelView: View {
                 Circle()
                     .fill(MagpieTheme.green)
                     .frame(width: 6, height: 6)
-                Text("\(model.readyCount)/\(model.snapshots.count) ready")
+                Text("\(model.readyCount)/\(model.filteredSnapshots.count) ready")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(MagpieTheme.fg2)
                     .monospacedDigit()
             }
 
-            if let lowest = model.lowestOverallRemaining {
+            if let lowest = model.lowestVisibleRemaining {
                 let shown = model.config.percentageMode == .remaining ? lowest : (1.0 - lowest)
                 let severity = QuotaSeverity.from(remainingFraction: lowest)
                 HStack(spacing: 4) {
@@ -199,9 +183,10 @@ struct QuickPanelView: View {
 
             Spacer(minLength: 4)
 
-            if !model.totalBalancesByCurrency.isEmpty {
+            let balances = model.totalBalancesByCurrency
+            if !balances.isEmpty {
                 HStack(spacing: 8) {
-                    ForEach(model.totalBalancesByCurrency, id: \.currency) { item in
+                    ForEach(balances, id: \.currency) { item in
                         Text(UsageFormatters.formatCurrency(amount: item.amount, currency: item.currency))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(MagpieTheme.fg)
@@ -210,16 +195,7 @@ struct QuickPanelView: View {
                 }
             }
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 9)
-                .fill(MagpieTheme.cardSub)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9)
-                        .strokeBorder(MagpieTheme.cardBorder, lineWidth: 0.5)
-                )
-        )
+        .padding(.horizontal, 5)
     }
 
     // MARK: - Empty State
@@ -252,13 +228,12 @@ struct QuickPanelView: View {
 
             Spacer()
 
-            Button("Quit", action: onQuit)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(MagpieTheme.fg2)
-                .buttonStyle(.plain)
+            PanelAction(symbol: "power", title: "Quit Magpie Usage", size: 24, action: onQuit)
+                .keyboardShortcut("q", modifiers: .command)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.leading, 17)
+        .padding(.trailing, 12)
+        .padding(.bottom, 7)
     }
 
     private func copyToClipboard(_ text: String) {
@@ -319,16 +294,14 @@ private struct ProviderCardView: View {
                 cardBody
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(isHovered ? MagpieTheme.cardHover : MagpieTheme.card)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(MagpieTheme.cardBorder, lineWidth: 0.5)
-                )
-        )
+        .padding(14)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            shape.fill(MagpieTheme.card)
+                .overlay(shape.fill(isHovered ? MagpieTheme.accent.opacity(0.05) : .clear))
+                .overlay(shape.strokeBorder(isHovered ? MagpieTheme.accentSoft : MagpieTheme.cardBorder, lineWidth: 0.5))
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isHovered)
+        }
         .onHover { isHovered = $0 }
     }
 
@@ -361,31 +334,12 @@ private struct ProviderCardView: View {
                     .monospacedDigit()
             }
 
-            Button(action: onRefresh) {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(isRefreshing ? MagpieTheme.accent : MagpieTheme.muted)
-                    .rotationEffect(.degrees(isRefreshing ? 360 : 0))
-                    .animation(
-                        isRefreshing && !reduceMotion
-                            ? .linear(duration: 0.85).repeatForever(autoreverses: false)
-                            : nil,
-                        value: isRefreshing
-                    )
-                    .frame(width: 24, height: 24)
+            HStack(spacing: 0) {
+                PanelAction(symbol: "arrow.clockwise", title: "Refresh \(snapshot.displayName)", busy: isRefreshing, size: 24, action: onRefresh)
+                PanelAction(symbol: isCollapsed ? "chevron.right" : "chevron.down",
+                            title: isCollapsed ? "Expand provider" : "Collapse provider", size: 24, action: onToggleCollapse)
             }
-            .buttonStyle(.plain)
-            .opacity(isHovered || isRefreshing ? 1 : 0.7)
-            .help("Refresh \(snapshot.displayName)")
-
-            Button(action: onToggleCollapse) {
-                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.faint)
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .help(isCollapsed ? "Expand provider" : "Collapse provider")
+            .background(MagpieTheme.cardSub, in: Capsule())
         }
     }
 
@@ -523,13 +477,13 @@ private struct QuotaWindowRowView: View {
                     if let fill = barFillFraction {
                         RoundedRectangle(cornerRadius: 2)
                             .fill(MagpieTheme.barColor(for: window.severity))
-                            .frame(width: max(fill > 0 ? 3 : 0, geo.size.width * fill), height: 4)
+                            .frame(width: geo.size.width * fill, height: 4)
                     }
                     // Magpie `.q-elapsed` vertical time-elapsed tick
                     if let elapsed = window.elapsedFraction(at: now) {
                         let tickFraction = percentageMode == .remaining ? (1.0 - elapsed) : elapsed
                         Rectangle()
-                            .fill(MagpieTheme.muted.opacity(0.8))
+                            .fill(MagpieTheme.fg2)
                             .frame(width: 1, height: 8)
                             .offset(x: max(0, min(geo.size.width - 1, geo.size.width * tickFraction)))
                     }

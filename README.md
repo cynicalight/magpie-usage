@@ -8,7 +8,7 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 
 - **Native macOS menu bar app**: Swift 6, SwiftUI, AppKit and Swift Charts. No Dock icon. Choose System, Light or Dark in General.
 - **Quick panel**:
-  - Click the ring to open a frosted 440 pt panel. The optional percentage follows the remaining/used setting.
+  - Click a provider logo to open the 440 pt panel. General → Menu bar lets you choose providers and hide values. Quotas are stacked in pairs, shortest cycles first; a single quota or balance uses the menu bar font. When all logos are hidden the bird keeps the panel accessible.
   - **Quota pacing**: X shows elapsed cycle time; Y always shows quota used. Above the dashed diagonal means faster than even pace. Hover to inspect the nearest reading or expand to compare rates. Only active windows with a known duration and reset are plotted. Local history lives in `~/.config/magpie-usage/history/snapshots.jsonl`.
   - Bundled PDF brand icons for all 12 providers, with light/dark template tinting for monochrome marks.
   - Segmented filter bar (`All` · `Subscriptions` · `Balances`), quick `LEFT / USED` toggle pill, quiet summary strip, tabular-nums percentages/balances/reset countdowns, and `4pt` rounded semantic quota progress bars.
@@ -77,5 +77,5 @@ Package.swift
 ## License & Acknowledgments
 
 - **License**: Released under the [MIT License](LICENSE).
-- **UI Design Inspiration**: Menu bar quick panel layout, color palette, typography, and quota card styling are inspired by [`yetone/magpie`](https://github.com/yetone/magpie).
+- **UI and icons**: The menu bar layout and glyph processing adapt [`yetone/magpie`’s tray renderer](https://github.com/yetone/magpie/blob/3ff573d5/internal/gui/trayimage_darwin.go). The quick panel and bundled provider marks reference its [UI assets](https://github.com/yetone/magpie/tree/3ff573d5/internal/gui/assets) (MIT, copyright © 2026 yetone). Brand marks belong to their respective owners.
 - **Antigravity Compliance & Provider References**: The compliant `agy usage --json` + passive `statusLine` strategy and provider endpoint adaptations are inspired by [`steipete/CodexBar`](https://github.com/steipete/CodexBar).

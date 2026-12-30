@@ -30,15 +30,11 @@ struct UsageCurveChartView: View {
                 .stroke(.secondary, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
                 .frame(width: 18, height: 8)
                 Text("Even pace").foregroundStyle(.secondary)
-                Button {
+                PanelAction(symbol: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                            title: expanded ? "Compact chart" : "Expand chart", size: 24) {
                     selection = nil
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { expanded.toggle() }
-                } label: {
-                    Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                        .frame(width: 22, height: 22)
                 }
-                .buttonStyle(.borderless)
-                .help(expanded ? "Compact chart" : "Expand chart")
             }
             if pacingSeries.isEmpty {
                 Text("Pacing needs a quota with a known reset time and cycle length.")
@@ -79,7 +75,7 @@ struct UsageCurveChartView: View {
             }
             if let selection {
                 RuleMark(x: .value("Elapsed", selection.point.elapsedPercent))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(MagpieTheme.muted.opacity(0.7))
                     .lineStyle(StrokeStyle(lineWidth: 0.8))
                 PointMark(x: .value("Elapsed", selection.point.elapsedPercent), y: .value("Used", selection.point.usedPercent))
                     .foregroundStyle(.primary)
@@ -174,10 +170,10 @@ struct UsageCurveChartView: View {
                     Text(series.label).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Text("\(Int(series.currentUsedPercent.rounded()))%").fontWeight(.semibold)
-                    if series.isOverPace {
-                        Image(systemName: "arrow.up.right").foregroundStyle(MagpieTheme.amber)
-                            .accessibilityLabel("Above pace")
-                    }
+                    Image(systemName: "arrow.up.right").foregroundStyle(MagpieTheme.amber)
+                        .opacity(series.isOverPace ? 1 : 0)
+                        .accessibilityLabel("Above pace")
+                        .accessibilityHidden(!series.isOverPace)
                     if expanded, let ratio = series.paceRatio {
                         Text(String(format: "%.1f×", ratio)).foregroundStyle(.secondary)
                     }
