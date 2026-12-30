@@ -72,6 +72,22 @@ final class ImportTests: XCTestCase {
         XCTAssertTrue(try ImportPlan(accounts: accounts, url: url).additions.isEmpty)
     }
 
+    func testRelayCertificateAndBalanceQuery() throws {
+        let providers = try JSONDecoder().decode([BackupProvider].self, from: Data("""
+          [{"chat":"https://relay.test/v1beta","key":"fixture","insecureTLS":true,
+            "balanceURL":"https://relay.test/api/usage/token","balancePath":"$data.total_available / 500000"},
+           {"chat":"https://relay.test/v1","key":"fixture","insecureSkipVerify":true,
+            "balanceURL":"https://relay.test/wallet","balancePath":"$data.credits / 100"},
+           {"chat":"https://relay.test/v1","key":"fixture","balanceURL":"https://other.test/wallet","balancePath":"$data.credits"}]
+          """.utf8))
+        let accounts = providers.flatMap { $0.accounts() }
+        XCTAssertEqual(accounts.map(\.insecureSkipVerify), [true, true, nil])
+        XCTAssertEqual(accounts[0].relayFormat, .token)
+        XCTAssertEqual(accounts[1].balanceQuery?.field, "data.credits")
+        XCTAssertEqual(accounts[1].balanceQuery?.divisor, "100")
+        XCTAssertNil(accounts[2].balanceQuery)
+    }
+
     func testRedactionAndRefusalToOverwriteChangedOrInvalidConfig() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

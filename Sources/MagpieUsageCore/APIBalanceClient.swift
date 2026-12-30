@@ -1,7 +1,22 @@
 import Foundation
 
 // URLSession can forward custom API-key headers across redirects.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+private final class ProviderTrust: NSObject, URLSessionTaskDelegate {
+    let origin: URL?
+    init(origin: URL?) { self.origin = origin }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let space = challenge.protectionSpace
+        guard let origin, origin.scheme?.lowercased() == "https",
+              space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              space.host.lowercased() == origin.host?.lowercased(), space.port == (origin.port ?? 443),
+              let trust = space.serverTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -12,17 +27,37 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
 public struct APIBalanceClient: Sendable {
     private let session: URLSession
 
-    public init() {
+    public init() { session = Self.verified }
+
+    private static let verified = makeSession(origin: nil)
+
+    private init(session: URLSession) { self.session = session }
+
+    private static func makeSession(origin: URL?) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 20
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.urlCredentialStorage = nil
-        self.session = URLSession(configuration: config)
+        return URLSession(configuration: config, delegate: ProviderTrust(origin: origin), delegateQueue: nil)
+    }
+
+    // Never pool connections authenticated with an exception with verified requests.
+    private func scoped<T: Sendable>(_ account: APIAccountConfig,
+                                    _ run: (Self) async throws -> T) async rethrows -> T {
+        guard account.insecureSkipVerify == true, account.validBaseURL,
+              let origin = URL(string: account.effectiveBaseURL) else { return try await run(self) }
+        let isolated = Self.makeSession(origin: origin)
+        defer { isolated.invalidateAndCancel() }
+        return try await run(Self(session: isolated))
     }
 
     public func fetch(account: APIAccountConfig) async -> ProviderSnapshot {
+        await scoped(account) { await $0.balance(account: account) }
+    }
+
+    private func balance(account: APIAccountConfig) async -> ProviderSnapshot {
         let key = account.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
             return ProviderSnapshot(
@@ -34,7 +69,7 @@ public struct APIBalanceClient: Sendable {
             )
         }
 
-        let base = account.effectiveBaseURL
+        let base = account.apiRoot
         guard account.balanceQuery != nil || account.validBaseURL else {
             return ProviderSnapshot(
                 id: account.id,
@@ -48,16 +83,7 @@ public struct APIBalanceClient: Sendable {
         do {
             if let query = account.balanceQuery {
                 let request = try query.request(for: account)
-                let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirects())
-                guard let http = response as? HTTPURLResponse else { throw APIBalanceParseError.apiError("Non-HTTP response") }
-                var data = Data()
-                for try await byte in bytes {
-                    guard data.count < 1_048_576 else {
-                        bytes.task.cancel()
-                        throw APIBalanceParseError.apiError("Response exceeds 1 MiB.")
-                    }
-                    data.append(byte)
-                }
+                let (data, http) = try await read(request, limit: 1_048_576)
                 let balance = try query.parse(data, status: http.statusCode)
                 return makeBalanceSnapshot(account: account, badge: "Balance", host: request.url?.absoluteString ?? base, balance: balance)
             }
@@ -93,8 +119,7 @@ public struct APIBalanceClient: Sendable {
                 displayName: account.effectiveDisplayName,
                 badgeText: "API",
                 sourceLabel: URL(string: base)?.host,
-                status: .error(message: account.balanceQuery == nil || error is APIBalanceParseError
-                    ? error.localizedDescription : "Network error (\((error as NSError).code)). Check the URL and connection.")
+                status: .error(message: Self.reason(error))
             )
         }
     }
@@ -106,8 +131,8 @@ public struct APIBalanceClient: Sendable {
             let data = try await get(urlString: "\(base)/api/v1/credits", bearer: key)
             let summary = try APIBalanceParsers.parseOpenRouterCredits(data)
             return makeBalanceSnapshot(account: account, badge: "Credits", host: base, balance: summary)
-        } catch APIBalanceParseError.unauthorized {
-            throw APIBalanceParseError.unauthorized
+        } catch APIBalanceParseError.http(let status) where status == 401 || status == 403 {
+            throw APIBalanceParseError.http(status)
         } catch {
             let keyData = try await get(urlString: "\(base)/api/v1/auth/key", bearer: key)
             let summary = try APIBalanceParsers.parseOpenRouterAuthKey(keyData)
@@ -180,51 +205,54 @@ public struct APIBalanceClient: Sendable {
         let userID = account.userID.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let format = account.relayFormat ?? .automatic
-        func endpoint(_ kind: RelayFormat) throws -> String {
-            guard let path = account.relayEndpoint(kind) else {
+        var probes: [String] = []
+        if format == .automatic {
+            guard account.noBalanceProbe != true else {
+                throw APIBalanceParseError.apiError("Automatic balance checks are off. Select a balance format.")
+            }
+            if !userID.isEmpty { probes.append(RelayFormat.user.defaultPath) }
+            probes += ["/v1/usage", RelayFormat.token.defaultPath, RelayFormat.billing.defaultPath, "/dashboard/billing/credit_grants"]
+            if userID.isEmpty { probes.append(RelayFormat.user.defaultPath) }
+        } else {
+            probes = [format.defaultPath]
+        }
+        var failures: [String] = []
+        for probe in probes {
+            try Task.checkCancellation()
+            guard let url = format == .automatic ? base + probe : account.relayEndpoint(format) else {
                 throw APIBalanceParseError.invalidResponse("Invalid relay balance path")
             }
-            return path
-        }
-
-        // An explicit choice must never silently fall through to a different protocol.
-        if format == .user || (format == .automatic && !userID.isEmpty) {
+            var path = probe
             do {
-                let headers = userID.isEmpty ? [:] : ["New-Api-User": userID, "Rix-Api-User": userID]
-                let data = try await get(urlString: endpoint(.user), bearer: key, extraHeaders: headers)
-                let summary = try APIBalanceParsers.parseOneAPIUserSelf(data)
-                return makeBalanceSnapshot(account: account, badge: "NewAPI", host: base, balance: summary)
-            } catch where format == .automatic && !Task.isCancelled {
-                // Older relays only expose token usage.
+                let summary: BalanceSummary
+                switch probe {
+                case RelayFormat.user.defaultPath:
+                    let headers = userID.isEmpty ? [:] : ["New-Api-User": userID, "Rix-Api-User": userID]
+                    let data = try await get(urlString: url, bearer: key, extraHeaders: headers)
+                    summary = try APIBalanceParsers.parseOneAPIUserSelf(data)
+                case RelayFormat.token.defaultPath:
+                    summary = try APIBalanceParsers.parseOneAPITokenUsage(await get(urlString: url, bearer: key))
+                case "/v1/usage":
+                    summary = try APIBalanceParsers.parseRelayUsage(await get(urlString: url, bearer: key))
+                case "/dashboard/billing/credit_grants":
+                    summary = try APIBalanceParsers.parseCreditGrants(await get(urlString: url, bearer: key))
+                default:
+                    path += "/subscription"
+                    let limit = try APIBalanceParsers.billingLimit(await get(urlString: url + "/subscription", bearer: key))
+                    path = probe + "/usage"
+                    let day = Date.ISO8601FormatStyle().year().month().day()
+                    let start = Self.startOfCurrentMonthUTC().formatted(day)
+                    let end = Date().addingTimeInterval(86_400).formatted(day)
+                    let data = try await get(urlString: "\(url)/usage?start_date=\(start)&end_date=\(end)", bearer: key)
+                    summary = try APIBalanceParsers.billing(limit: limit, usageData: data)
+                }
+                return makeBalanceSnapshot(account: account, badge: "Relay", host: base, balance: summary)
+            } catch let error as APIBalanceParseError {
+                failures.append("\(path): \(error.localizedDescription)")
             }
         }
-        if format == .token || format == .automatic {
-            do {
-                let data = try await get(urlString: endpoint(.token), bearer: key)
-                let summary = try APIBalanceParsers.parseOneAPITokenUsage(data)
-                return makeBalanceSnapshot(account: account, badge: "OneAPI", host: base, balance: summary)
-            } catch where format == .automatic && !Task.isCancelled {
-                // OpenAI-compatible relays expose a pair of billing endpoints.
-            }
-        }
-
-        let billing = try endpoint(.billing)
-        let subData = try await get(urlString: "\(billing)/subscription", bearer: key)
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.timeZone = TimeZone(identifier: "UTC")
-        df.dateFormat = "yyyy-MM-dd"
-        let startStr = df.string(from: Self.startOfCurrentMonthUTC())
-        let endStr = df.string(from: Date().addingTimeInterval(86_400))
-        let usageData = try? await get(
-            urlString: "\(billing)/usage?start_date=\(startStr)&end_date=\(endStr)",
-            bearer: key
-        )
-        let summary = try APIBalanceParsers.parseOpenAICompatibleBilling(
-            subscriptionData: subData,
-            usageData: usageData
-        )
-        return makeBalanceSnapshot(account: account, badge: "Relay", host: base, balance: summary)
+        let prefix = format == .automatic ? "No matching balance endpoint. " : ""
+        throw APIBalanceParseError.apiError(prefix + failures.joined(separator: " · "))
     }
 
     // MARK: - Helpers
@@ -265,17 +293,87 @@ public struct APIBalanceClient: Sendable {
             request.setValue(value, forHTTPHeaderField: header)
         }
 
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw APIBalanceParseError.invalidResponse("Non-HTTP response")
-        }
-        if http.statusCode == 401 || http.statusCode == 403 {
-            throw APIBalanceParseError.unauthorized
-        }
+        let (data, http) = try await read(request, limit: 4_194_304)
         guard (200...299).contains(http.statusCode) else {
-            throw APIBalanceParseError.apiError("HTTP \(http.statusCode)")
+            throw APIBalanceParseError.http(http.statusCode)
         }
         return data
+    }
+
+    func iconData(at url: URL, account: APIAccountConfig) async throws -> Data {
+        try await scoped(account) { client in
+            let (data, http) = try await client.read(URLRequest(url: url), limit: 4_194_304)
+            guard (200...299).contains(http.statusCode) else { throw APIBalanceParseError.http(http.statusCode) }
+            return data
+        }
+    }
+
+    private func read(_ request: URLRequest, limit: Int) async throws -> (Data, HTTPURLResponse) {
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw APIBalanceParseError.apiError("Non-HTTP response") }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < limit else {
+                bytes.task.cancel()
+                throw APIBalanceParseError.apiError("Response exceeds \(limit / 1_048_576) MiB.")
+            }
+            data.append(byte)
+        }
+        return (data, http)
+    }
+
+    package static func reason(_ error: Error) -> String {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+                 .serverCertificateNotYetValid, .secureConnectionFailed:
+                return "TLS certificate or handshake failed (\(urlError.errorCode)). Check the certificate and server name."
+            case .timedOut: return "The server timed out."
+            case .cannotFindHost: return "Cannot resolve the server hostname."
+            default: return "Network error (\(urlError.errorCode)). Check the address and connection."
+            }
+        }
+        if error is DecodingError { return "Unexpected response. Check the endpoint and JSON format." }
+        return error.localizedDescription
+    }
+
+    package func models(account: APIAccountConfig) async throws -> [String] {
+        let key = account.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard account.validBaseURL, !key.isEmpty, !account.isBalanceCredential else {
+            throw APIBalanceParseError.apiError("Enter an API key and valid Base URL.")
+        }
+        return try await scoped(account) { client in
+            let url = account.apiRoot + "/v1/models"
+            let data: Data
+            if account.kind == .openRouter && URL(string: url)?.host == "openrouter.ai" && URL(string: account.apiRoot)?.path.isEmpty == true {
+                data = try await client.get(urlString: account.apiRoot + "/api/v1/models", bearer: key)
+            } else if account.kind == .anthropicAdmin {
+                data = try await client.get(urlString: url, extraHeaders: ["x-api-key": key, "anthropic-version": "2023-06-01"])
+            } else if URL(string: url)?.host == "generativelanguage.googleapis.com" {
+                data = try await client.get(urlString: url, extraHeaders: ["x-goog-api-key": key])
+            } else {
+                data = try await client.get(urlString: url, bearer: key)
+            }
+            return try Self.modelIDs(data)
+        }
+    }
+
+    static func modelIDs(_ data: Data) throws -> [String] {
+        let json = try JSONSerialization.jsonObject(with: data)
+        let root = json as? [String: Any]
+        guard let entries = (root?["data"] ?? root?["models"] ?? json) as? [Any] else {
+            throw APIBalanceParseError.invalidResponse("expected a model list at data or models")
+        }
+        var seen = Set<String>()
+        let ids = entries.compactMap { value -> String? in
+            let row = value as? [String: Any]
+            let raw = value as? String ?? row?["id"] as? String ?? row?["name"] as? String
+            guard var id = raw?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+            if root?["models"] != nil && id.hasPrefix("models/") { id.removeFirst(7) }
+            return !id.isEmpty && seen.insert(id).inserted ? id : nil
+        }
+        guard entries.isEmpty || !ids.isEmpty else { throw APIBalanceParseError.invalidResponse("no model IDs") }
+        return ids
     }
 
     private static func startOfCurrentMonthUTC() -> Date {

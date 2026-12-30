@@ -86,7 +86,7 @@ struct QuickPanelView: View {
                     } else {
                         let snapshot = group.items[0]
                         HStack(spacing: 8) {
-                            ProviderBrandIconView(kind: snapshot.kind, size: 14)
+                            ProviderBrandIconView(kind: snapshot.kind, size: 14, brand: BrandIconLoader.custom(model.config.icon(for: snapshot)))
                             Text(snapshot.displayName.uppercased()).groupTitle()
                             Spacer(minLength: 0)
                             if let plan = snapshot.badgeText { Text(plan).font(.system(size: 12)).foregroundStyle(MagpieTheme.faint) }

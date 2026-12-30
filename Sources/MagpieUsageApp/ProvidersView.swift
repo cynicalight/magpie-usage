@@ -143,6 +143,9 @@ struct ProvidersView: View {
             if item.kind.category == .apiBalance && !masked && !item.effectiveBaseURL.isEmpty {
                 HStack(spacing: 4) {
                     CopyValue(value: item.effectiveBaseURL, title: "Base URL", host: subtitle(item))
+                    if let count = item.settings.modelIDs?.count {
+                        Text("· \(count) models").font(.system(size: 11.5)).foregroundStyle(MagpieTheme.muted)
+                    }
                     if let balance = item.keys.lazy.compactMap({ balances[$0.id] }).first {
                         let value = UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency)
                         Text("· " + (balance.isSpendOnly ? "Spent " : "") + value)
@@ -243,7 +246,7 @@ struct ProvidersView: View {
 
 private extension ProviderGroup {
     @MainActor var brand: NSImage? {
-        URL(string: effectiveBaseURL)?.host == "open.bigmodel.cn" ? BrandIconLoader.zhipu : nil
+        BrandIconLoader.custom(settings.icon) ?? (URL(string: effectiveBaseURL)?.host == "open.bigmodel.cn" ? BrandIconLoader.zhipu : nil)
     }
 
     var iconKind: ProviderKind {
@@ -376,10 +379,10 @@ struct ProviderEditor: View {
             HStack(spacing: 8) {
                 Button("‹ Providers", action: cancel)
                     .buttonStyle(MagpieButton(.ghost)).padding(.leading, -7).keyboardShortcut("[", modifiers: .command)
-                if initial.kind == .customRelay && new {
+                if initial.kind == .customRelay && new && draft.icon == nil {
                     Image(systemName: "cube").font(.system(size: 16)).foregroundStyle(MagpieTheme.fg2)
                 } else {
-                    ProviderBrandIconView(kind: initial.iconKind, size: 20, brand: initial.brand)
+                    ProviderBrandIconView(kind: group.iconKind, size: 20, brand: group.brand)
                 }
                 Text(new && draft.kind == .customRelay ? "Custom provider" : initial.effectiveDisplayName)
                     .fontWeight(.semibold).lineLimit(1)
@@ -448,6 +451,13 @@ struct ProviderEditor: View {
                 }
             }
         }
+        .onChange(of: draft.apiRoot) { old, new in
+            draft.modelIDs = nil
+            let from = URL(string: old), to = URL(string: new)
+            if from?.host != to?.host || from?.port != to?.port || from?.scheme != to?.scheme {
+                draft.insecureSkipVerify = nil
+            }
+        }
         .onChange(of: account) { resetTest() }
         .onDisappear { resetTest() }
     }
@@ -478,10 +488,12 @@ struct ProviderEditor: View {
             testFailed = snapshot.status != .ready
             if let balance = snapshot.balance {
                 testResult = balance.primaryLabel + " · " + UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency)
-            } else if case .error(let message) = snapshot.status, customQuery {
+            } else if case .error(let message) = snapshot.status {
                 testResult = message
+            } else if case .unavailable(let reason, _) = snapshot.status {
+                testResult = reason
             } else {
-                testResult = testFailed ? "Check your API key, URL and balance format." : "Received \(snapshot.windows.count) allowance windows."
+                testResult = "Received \(snapshot.windows.count) allowance windows."
             }
         }
     }
@@ -516,6 +528,28 @@ struct ProviderEditor: View {
             GridRow {
                 Color.clear.frame(width: 1, height: 1)
                 ProviderField("Key name", "Name (optional), e.g. Team", $keys[0].name)
+            }
+        }
+        GridRow {
+            fieldLabel("Icon").gridCellAnchor(.trailing)
+            IconPicker(draft: $draft, kind: group.iconKind, preview: group.brand, store: model.configStore)
+        }
+        if draft.effectiveBaseURL.lowercased().hasPrefix("https://") {
+            GridRow {
+                fieldLabel("Certificate")
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Skip TLS certificate verification", isOn: Binding(
+                        get: { draft.insecureSkipVerify == true }, set: { draft.insecureSkipVerify = $0 ? true : nil }
+                    )).toggleStyle(MagpieToggle(checkbox: true))
+                    Text("Only on trusted networks. An attacker could intercept your API key.")
+                        .font(.caption).foregroundStyle(MagpieTheme.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        if !draft.isBalanceCredential {
+            GridRow {
+                fieldLabel("Models")
+                ModelPicker(account: account, ids: $draft.modelIDs)
             }
         }
         GridRow {
@@ -598,8 +632,15 @@ struct ProviderEditor: View {
                 fieldLabel("Balance")
                 Segments(options: RelayFormat.allCases, value: Binding(get: { draft.relayFormat ?? .automatic }, set: {
                     draft.relayFormat = $0
+                    draft.noBalanceProbe = nil
                     draft.relayPath = nil
                 }), title: { $0.rawValue })
+            }
+            if format == .automatic && draft.noBalanceProbe == true {
+                GridRow {
+                    Color.clear.frame(width: 1, height: 1)
+                    Button("Enable automatic balance checks") { draft.noBalanceProbe = nil }.buttonStyle(MagpieButton(.secondary))
+                }
             }
             if format != .automatic {
                 GridRow {
@@ -802,7 +843,7 @@ private struct CopyValue: View {
     }
 }
 
-private extension View {
+extension View {
     func editorInput(focused: Bool = false) -> some View {
         let shape = RoundedRectangle(cornerRadius: 7)
         return textFieldStyle(.plain).font(.system(size: 12.5)).padding(.horizontal, 9).frame(height: 28)

@@ -37,7 +37,10 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 - **MiniMax** (Coding Plan `/v1/api/openplatform/coding_plan/remains`)
 - **OpenAI API** (Admin API Key `/v1/organization/costs`)
 - **Anthropic API** (Admin API Key `/v1/organizations/cost_report`)
-- **Custom OpenAI-Compatible / OneAPI / NewAPI Relay**: choose **Providers → Add a provider → Custom** once per relay. Enter the display name, HTTPS base URL and API key or access token. Auto tries `/api/user/self` when a user ID is present, then `/api/usage/token`, then OpenAI billing. Select a specific format to override its path (OpenAI appends `/subscription` and `/usage` to the billing prefix). Only send credentials to a relay you trust.
+- **Custom OpenAI-Compatible / OneAPI / NewAPI Relay**: enter the HTTPS base URL and API key under **Providers → Add a provider → Custom**. Auto strips `/v1`, `/v1beta` and common inference suffixes. It checks `/v1/usage`, `/api/usage/token`, OpenAI billing and credit grants, and `/api/user/self` (first if a user ID is set). Select a format to override its path. NewAPI uses 500,000 units per USD. Unlimited keys need user quota access to report a balance.
+- **Certificate**: verification is on by default. Skip verification only for a trusted server on a trusted network. Someone impersonating that server can read your key. The exception applies only to the Base URL host and port, not other custom balance hosts.
+- **Fetch models** requests `/v1/models` with the current key. Filter the returned IDs in the editor and save to keep them locally.
+- **Icon**: choose a PNG, JPEG, SVG or ICNS file, select a built-in brand, or use **Get icon** for a website, image URL or letter tile. Icon downloads do not send API keys. Images are cached under `~/.config/magpie-usage/icons/`. **Default** restores the original mark.
 
 ### Custom balance queries
 

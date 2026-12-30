@@ -21,15 +21,24 @@ extension ProviderSnapshot {
     }
 }
 
+extension AppConfig {
+    func icon(for snapshot: ProviderSnapshot) -> ProviderIcon? {
+        guard snapshot.kind.category == .apiBalance else { return nil }
+        return apiAccounts.first { $0.id == snapshot.id }?.icon
+    }
+}
+
 struct MenuBarCell: Equatable {
     let kind: ProviderKind
     let name: String
     let rows: [String]
     let plain: Bool
+    let icon: ProviderIcon?
 
     init(snapshot: ProviderSnapshot, config: AppConfig) {
         kind = snapshot.kind == .claudeCode && config.menuBarAnthropicLogo == true ? .anthropicAdmin : snapshot.kind
         name = snapshot.displayName
+        icon = config.icon(for: snapshot)
         plain = config.menuBarNumbersOnly == true && config.showMenuBarPercentage
         guard config.showMenuBarPercentage else { rows = []; return }
         let picks = snapshot.selectedWindows(in: config)
@@ -87,6 +96,7 @@ final class UsageViewModel {
         self.configStore = configStore
         self.historyStore = historyStore
         let initial = await Task.detached { configStore.load() }.value
+        await BrandIconLoader.preload(initial.apiAccounts, store: configStore)
         self.config = initial
         self.savedConfig = initial
         syncSnapshotsWithConfig()

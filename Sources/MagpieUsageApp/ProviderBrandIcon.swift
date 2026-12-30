@@ -41,6 +41,29 @@ enum BrandIconLoader {
     @MainActor private static var images: [ProviderKind: NSImage] = [:]
     @MainActor private static var resources: [String: Data] = [:]
     @MainActor private(set) static var zhipu: NSImage?
+    @MainActor private static var pictures: [ProviderIcon: NSImage] = [:]
+
+    @MainActor static func cache(_ image: CGImage, as icon: ProviderIcon) {
+        pictures[icon] = NSImage(cgImage: image, size: .zero)
+    }
+
+    @MainActor static func custom(_ icon: ProviderIcon?) -> NSImage? {
+        guard let icon else { return nil }
+        switch icon {
+        case .builtin(let kind): return nsImage(for: kind)
+        case .zhipu: return zhipu
+        case .picture, .letter: return pictures[icon]
+        }
+    }
+
+    @MainActor static func preload(_ accounts: [APIAccountConfig], store: ConfigStore) async {
+        let icons = Set(accounts.compactMap(\.icon))
+        guard !icons.isEmpty else { return }
+        let loaded = await Task.detached {
+            icons.compactMap { icon in icon.load(from: store).map { (icon, $0) } }
+        }.value
+        for (icon, image) in loaded { cache(image, as: icon) }
+    }
 
     @MainActor static func prepare() async {
         resources = await Task.detached {
@@ -100,13 +123,13 @@ struct ProviderBrandIconView: View {
 
     var body: some View {
         if let img = brand ?? BrandIconLoader.nsImage(for: kind) {
-            let spec = BrandIconLoader.resourceSpec(for: kind)
+            let template = img.isTemplate
             Image(nsImage: img)
-                .renderingMode(spec.isTemplate ? .template : .original)
+                .renderingMode(template ? .template : .original)
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
-                .foregroundStyle(spec.isTemplate ? MagpieTheme.fg : .primary)
+                .foregroundStyle(template ? MagpieTheme.fg : .primary)
                 .frame(width: size, height: size)
         } else {
             Text(kind.shortMonogram)

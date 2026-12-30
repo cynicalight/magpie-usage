@@ -267,7 +267,7 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         }
 
         let window = MainWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: min(500, (NSScreen.main?.visibleFrame.height ?? 760) * 0.85)),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: min(560, (NSScreen.main?.visibleFrame.height ?? 760) * 0.85)),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )

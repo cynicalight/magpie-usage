@@ -2,13 +2,13 @@ import Foundation
 
 public enum APIBalanceParseError: LocalizedError, Equatable, Sendable {
     case invalidResponse(String)
-    case unauthorized
+    case http(Int)
     case apiError(String)
 
     public var errorDescription: String? {
         switch self {
         case .invalidResponse(let detail): return "Unexpected API response: \(detail)"
-        case .unauthorized: return "Authentication failed. Check your API key."
+        case .http(let status): return "HTTP \(status)" + ([401, 403].contains(status) ? " (check credentials)" : "")
         case .apiError(let message): return message
         }
     }
@@ -375,132 +375,105 @@ public enum APIBalanceParsers {
 
     // MARK: - Custom Relay (OneAPI / NewAPI / OpenAI-Compatible Billing)
 
-    /// Parses OneAPI / NewAPI `GET /api/user/self` (quota units: 500,000 = $1.00).
+    private static func relayObject(_ data: Data) throws -> [String: Any] {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw APIBalanceParseError.invalidResponse("expected a JSON object")
+        }
+        guard object["success"] as? Bool != false, object["error"] == nil || object["error"] is NSNull else {
+            throw APIBalanceParseError.apiError("Relay refused the request. Check credentials and user ID.")
+        }
+        return object
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        let result: Double?
+        if let text = value as? String { result = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        else if let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { result = n.doubleValue }
+        else { return nil }
+        return result?.isFinite == true ? result : nil
+    }
+
     public static func parseOneAPIUserSelf(_ data: Data, quotaPerDollar: Double = 500_000.0) throws -> BalanceSummary {
-        struct UserPayload: Decodable {
-            let username: String?
-            let quota: Double?
-            let usedQuota: Double?
+        guard let user = try relayObject(data)["data"] as? [String: Any], let quota = number(user["quota"]) else {
+            throw APIBalanceParseError.invalidResponse("missing data.quota")
         }
-        struct Response: Decodable {
-            let success: Bool?
-            let message: String?
-            let data: UserPayload?
-        }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let resp = try decoder.decode(Response.self, from: data)
-        if let success = resp.success, !success {
-            throw APIBalanceParseError.apiError(resp.message ?? "Relay returned error")
-        }
-        guard let user = resp.data, let rawQuota = user.quota else {
-            throw APIBalanceParseError.invalidResponse("Missing data.quota")
-        }
-        let remainingUSD = rawQuota / quotaPerDollar
-        let usedUSD = (user.usedQuota ?? 0) / quotaPerDollar
-        let totalUSD = remainingUSD + usedUSD
-
-        var breakdown: [BalanceBreakdownItem] = [
-            BalanceBreakdownItem(label: "Used", value: UsageFormatters.formatCurrency(amount: usedUSD, currency: "USD"))
-        ]
-        if let username = user.username, !username.isEmpty {
-            breakdown.append(BalanceBreakdownItem(label: "User", value: username))
-        }
-        return BalanceSummary(
-            primaryAmount: remainingUSD,
-            currency: "USD",
-            primaryLabel: "Remaining",
-            totalLimit: totalUSD > 0 ? totalUSD : nil,
-            usedAmount: usedUSD,
-            breakdown: breakdown
-        )
+        let amount = quota / quotaPerDollar
+        let used = number(user["used_quota"]).map { $0 / quotaPerDollar }
+        var breakdown: [BalanceBreakdownItem] = []
+        if let used { breakdown.append(.init(label: "Used", value: UsageFormatters.formatCurrency(amount: used, currency: "USD"))) }
+        if let name = user["username"] as? String, !name.isEmpty { breakdown.append(.init(label: "User", value: name)) }
+        return BalanceSummary(primaryAmount: amount, currency: "USD", primaryLabel: "Remaining",
+                              totalLimit: used.map { amount + $0 }, usedAmount: used, breakdown: breakdown)
     }
 
-    /// Parses OneAPI `GET /api/usage/token` response.
     public static func parseOneAPITokenUsage(_ data: Data, quotaPerDollar: Double = 500_000.0) throws -> BalanceSummary {
-        struct Payload: Decodable {
-            let totalGranted: Double?
-            let totalUsed: Double?
-            let totalAvailable: Double?
-            let unlimitedQuota: Bool?
-            let name: String?
+        let root = try relayObject(data)
+        guard let token = root["data"] as? [String: Any] else {
+            throw APIBalanceParseError.invalidResponse("missing token data")
         }
-        struct Response: Decodable {
-            let code: Bool?
-            let message: String?
-            let data: Payload?
+        if token["unlimited_quota"] as? Bool == true {
+            let account = token["user_quota"] as? [String: Any]
+            let wallet = number(account?["total_available"])
+            let plan = number(account?["subscription_available"])
+            guard wallet != nil || plan != nil else {
+                throw APIBalanceParseError.apiError("Unlimited key: enable user quota queries or use an account token.")
+            }
+            return BalanceSummary(primaryAmount: ((wallet ?? 0) + (plan ?? 0)) / quotaPerDollar, currency: "USD")
         }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let resp = try decoder.decode(Response.self, from: data)
-        guard let payload = resp.data else {
-            throw APIBalanceParseError.invalidResponse("Missing token usage data")
-        }
-
-        // Some relays return raw quota units (>= 10000), others return direct USD values.
-        let scale: Double = (payload.totalGranted ?? payload.totalAvailable ?? 0) > 10_000 ? quotaPerDollar : 1.0
-        let granted = (payload.totalGranted ?? 0) / scale
-        let used = (payload.totalUsed ?? 0) / scale
-        let available = (payload.totalAvailable ?? max(0, (payload.totalGranted ?? 0) - (payload.totalUsed ?? 0))) / scale
-
-        if payload.unlimitedQuota == true {
-            return BalanceSummary(
-                primaryAmount: used,
-                currency: "USD",
-                primaryLabel: "Token Used",
-                isSpendOnly: true,
-                breakdown: [
-                    BalanceBreakdownItem(label: "Quota", value: "Unlimited")
-                ]
-            )
-        }
-        return BalanceSummary(
-            primaryAmount: available,
-            currency: "USD",
-            primaryLabel: "Available",
-            totalLimit: granted > 0 ? granted : nil,
-            usedAmount: used,
-            breakdown: [
-                BalanceBreakdownItem(label: "Granted", value: UsageFormatters.formatCurrency(amount: granted, currency: "USD")),
-                BalanceBreakdownItem(label: "Used", value: UsageFormatters.formatCurrency(amount: used, currency: "USD"))
-            ]
-        )
+        return try credits(token, scale: quotaPerDollar)
     }
 
-    /// Parses classic OpenAI-compatible `/v1/dashboard/billing/subscription` + `/v1/dashboard/billing/usage`.
-    public static func parseOpenAICompatibleBilling(subscriptionData: Data, usageData: Data?) throws -> BalanceSummary {
-        struct SubResponse: Decodable {
-            let hardLimitUsd: Double?
-            let systemHardLimitUsd: Double?
+    private static func credits(_ values: [String: Any], scale: Double) throws -> BalanceSummary {
+        let granted = number(values["total_granted"])
+        let used = number(values["total_used"])
+        let difference = granted.flatMap { limit in used.map { limit - $0 } }
+        guard let available = number(values["total_available"]) ?? difference else {
+            throw APIBalanceParseError.invalidResponse("missing total_available or granted/used")
         }
-        struct UsageResponse: Decodable {
-            let totalUsage: Double?
-        }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let sub = try decoder.decode(SubResponse.self, from: subscriptionData)
-        guard let limit = sub.hardLimitUsd ?? sub.systemHardLimitUsd else {
-            throw APIBalanceParseError.invalidResponse("Missing hard_limit_usd")
-        }
+        let limit = granted.map { $0 / scale }
+        let spent = used.map { $0 / scale }
+        var breakdown: [BalanceBreakdownItem] = []
+        if let limit { breakdown.append(.init(label: "Granted", value: UsageFormatters.formatCurrency(amount: limit, currency: "USD"))) }
+        if let spent { breakdown.append(.init(label: "Used", value: UsageFormatters.formatCurrency(amount: spent, currency: "USD"))) }
+        return BalanceSummary(primaryAmount: available / scale, currency: "USD", primaryLabel: "Available",
+                              totalLimit: limit, usedAmount: spent, breakdown: breakdown)
+    }
 
-        let usedUSD: Double
-        if let usageData, let usage = try? decoder.decode(UsageResponse.self, from: usageData), let cents = usage.totalUsage {
-            usedUSD = cents / 100.0
-        } else {
-            usedUSD = 0
+    static func parseCreditGrants(_ data: Data) throws -> BalanceSummary {
+        try credits(relayObject(data), scale: 1)
+    }
+
+    static func parseRelayUsage(_ data: Data) throws -> BalanceSummary {
+        let root = try relayObject(data)
+        guard root["subscription"] == nil || root["subscription"] is NSNull,
+              root["mode"] as? String != "subscription", let amount = number(root["remaining"]) else {
+            throw APIBalanceParseError.invalidResponse("missing wallet remaining")
         }
-        let remaining = max(0, limit - usedUSD)
-        return BalanceSummary(
-            primaryAmount: remaining,
-            currency: "USD",
-            primaryLabel: "Remaining",
-            totalLimit: limit,
-            usedAmount: usedUSD,
-            breakdown: [
-                BalanceBreakdownItem(label: "Limit", value: UsageFormatters.formatCurrency(amount: limit, currency: "USD")),
-                BalanceBreakdownItem(label: "Used", value: UsageFormatters.formatCurrency(amount: usedUSD, currency: "USD"))
-            ]
-        )
+        return BalanceSummary(primaryAmount: amount, currency: "USD")
+    }
+
+    static func billingLimit(_ data: Data) throws -> Double {
+        let sub = try relayObject(data)
+        guard let limit = number(sub["hard_limit_usd"]) ?? number(sub["system_hard_limit_usd"]) else {
+            throw APIBalanceParseError.invalidResponse("missing hard_limit_usd")
+        }
+        return limit
+    }
+
+    public static func parseOpenAICompatibleBilling(subscriptionData: Data, usageData: Data?) throws -> BalanceSummary {
+        try billing(limit: billingLimit(subscriptionData), usageData: usageData)
+    }
+
+    static func billing(limit: Double, usageData: Data?) throws -> BalanceSummary {
+        guard let usageData, let cents = try number(relayObject(usageData)["total_usage"]) else {
+            throw APIBalanceParseError.invalidResponse("missing total_usage")
+        }
+        let used = cents / 100
+        return BalanceSummary(primaryAmount: max(0, limit - used), currency: "USD", primaryLabel: "Remaining",
+                              totalLimit: limit, usedAmount: used, breakdown: [
+            .init(label: "Limit", value: UsageFormatters.formatCurrency(amount: limit, currency: "USD")),
+            .init(label: "Used", value: UsageFormatters.formatCurrency(amount: used, currency: "USD"))
+        ])
     }
 }
 

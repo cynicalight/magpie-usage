@@ -50,6 +50,7 @@ package struct ProviderGroup: Identifiable, Equatable, Sendable {
 
     package init(_ account: APIAccountConfig) {
         settings = account
+        if account.isBalanceCredential { settings.balanceOnly = true }
         keys = [Key(id: account.id, value: account.apiKey)]
     }
 

@@ -53,6 +53,16 @@ public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
     public var relayFormat: RelayFormat?
     public var relayPath: String?
     public var balanceQuery: BalanceQuery?
+    package var insecureSkipVerify: Bool?
+    package var modelIDs: [String]?
+    package var icon: ProviderIcon?
+    package var balanceOnly: Bool?
+    package var noBalanceProbe: Bool?
+
+    // Older imports marked dedicated balance tokens only in their name and relay format.
+    package var isBalanceCredential: Bool {
+        balanceOnly ?? (membership == nil && relayFormat == .user && name.hasSuffix(" · Balance"))
+    }
     package var membership: ProviderGroup.Membership?
     public var isEnabled: Bool
 
@@ -92,6 +102,21 @@ public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
         return scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host))
     }
 
+    /// Preserve deployment prefixes, ports and the original URL shown in the editor.
+    package var apiRoot: String {
+        var base = effectiveBaseURL
+        guard let path = URLComponents(string: base)?.percentEncodedPath else { return base }
+        for version in ["/v1beta", "/v1"] {
+            for endpoint in ["/chat/completions", "/responses", "/messages", "/models", ""] {
+                let suffix = version + endpoint
+                if path.hasSuffix(suffix) {
+                    base.removeLast(suffix.count)
+                    return base
+                }
+            }
+        }
+        return base
+    }
     /// Paths are relative to the configured relay, never a second credential destination.
     public func relayEndpoint(_ format: RelayFormat) -> String? {
         guard validBaseURL, format != .automatic else { return nil }
@@ -99,8 +124,7 @@ public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
         let path = custom.isEmpty ? format.defaultPath : custom
         guard path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains("\\"),
               !path.contains("?"), !path.contains("#"), !path.split(separator: "/").contains("..") else { return nil }
-        var base = effectiveBaseURL
-        if base.hasSuffix("/v1"), path.hasPrefix("/v1/") || custom.isEmpty { base.removeLast(3) }
+        let base = custom.isEmpty || path.hasPrefix("/v1/") ? apiRoot : effectiveBaseURL
         return base + (path.hasSuffix("/") ? String(path.dropLast()) : path)
     }
 

@@ -20,7 +20,7 @@ enum MenuBarImage {
         let origin: CGPoint
     }
 
-    @MainActor private static var glyphs: [ProviderKind: Glyph] = [:]
+    @MainActor private static var glyphs: [ProviderIcon: Glyph] = [:]
 
     @MainActor static func render(_ cells: [MenuBarCell], showBird: Bool) -> NSImage? {
         guard !cells.isEmpty else { return BrandIconLoader.trayBirdImage() }
@@ -41,7 +41,7 @@ enum MenuBarImage {
                 } else {
                     x += logoGap
                 }
-            } else if let glyph = glyph(for: cell.kind) {
+            } else if let glyph = glyph(for: cell.icon ?? .builtin(cell.kind)) ?? glyph(for: .builtin(cell.kind)) {
                 if index > 0 { x += cellGap }
                 let image = glyph.image
                 let scale = logo * (glyph.tile ? 0.9 : 1) / CGFloat(max(image.width, image.height))
@@ -90,10 +90,10 @@ enum MenuBarImage {
 
     // Rasterize the PDF once at 8×. Knock white lettering out of colored tiles
     // before AppKit tints the template; alpha alone would turn Codex into a blob.
-    @MainActor private static func glyph(for kind: ProviderKind) -> Glyph? {
-        if let cached = glyphs[kind] { return cached }
+    @MainActor private static func glyph(for icon: ProviderIcon) -> Glyph? {
+        if let cached = glyphs[icon] { return cached }
         let n = 128
-        guard let source = BrandIconLoader.nsImage(for: kind),
+        guard let source = BrandIconLoader.custom(icon),
               let bitmap = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let data = bitmap.data else { return nil }
@@ -128,7 +128,7 @@ enum MenuBarImage {
         let box = CGRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
         guard let image = bitmap.makeImage()?.cropping(to: box) else { return nil }
         let glyph = Glyph(image: image, tile: CGFloat(solid) > box.width * box.height * 0.8)
-        glyphs[kind] = glyph
+        glyphs[icon] = glyph
         return glyph
     }
 }

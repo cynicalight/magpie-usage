@@ -14,6 +14,8 @@ struct BackupProvider: Decodable {
     let keys: [Extra]?
     let off: Bool?
     let balanceURL, balanceToken: String?
+    let balancePath, balanceMethod: String?
+    let insecureTLS, insecureSkipVerify, noBalanceProbe: Bool?
     let keyBalanceAuth: [String: BalanceAuth]?
     let headers: [String: String]?
 
@@ -75,6 +77,11 @@ struct BackupProvider: Decodable {
             var account = APIAccountConfig(kind: kind, name: accountName, apiKey: value, baseURL: address,
                                            isEnabled: off != true && entry.off != true)
             guard account.validBaseURL else { continue }
+            account.insecureSkipVerify = insecureTLS ?? insecureSkipVerify
+            account.noBalanceProbe = noBalanceProbe
+            if trim(balanceToken).isEmpty && keyBalanceAuth == nil {
+                applyQuery(to: &account)
+            }
             let endpoint = account.effectiveBaseURL
             let groupID = groupIDs[endpoint] ?? account.id
             groupIDs[endpoint] = groupID
@@ -95,6 +102,44 @@ struct BackupProvider: Decodable {
         return result
     }
 
+    // Only import read-only, same-origin queries. Never evaluate backup expressions as code.
+    private func applyQuery(to account: inout APIAccountConfig) {
+        guard let balanceURL, !balanceURL.isEmpty, let url = URL(string: balanceURL),
+              let base = URL(string: account.effectiveBaseURL), url.scheme == base.scheme,
+              url.host?.lowercased() == base.host?.lowercased(), url.port == base.port,
+              ["", "GET"].contains(trim(balanceMethod).uppercased()) else { return }
+        var field = trim(balancePath)
+        if field.isEmpty {
+            switch url.path {
+            case "/api/usage/token": field = "$data.total_available / 500000"
+            case "/api/user/self": field = "$data.quota / 500000"
+            case "/v1/usage": field = "$remaining"
+            case "/api/v1/user/profile": field = "$data.balance"
+            default:
+                guard url.path.hasSuffix("/dashboard/billing/credit_grants") else { return }
+                field = "$total_available"
+            }
+        }
+        let terms = field.split(separator: "/", omittingEmptySubsequences: false)
+        guard terms.count <= 2 else { return }
+        var query = BalanceQuery()
+        query.endpoint = balanceURL
+        query.field = trim(String(terms[0])).trimmingCharacters(in: CharacterSet(charactersIn: "$."))
+        query.divisor = terms.count == 2 ? trim(String(terms[1])) : "1"
+        if url.path == "/api/usage/token", query.field == "data.total_available",
+           Double(query.divisor) == 500_000, url.query == nil, account.kind == .customRelay,
+           account.relayEndpoint(.token) == balanceURL {
+            account.relayFormat = .token
+            return
+        }
+        guard query.field.range(of: #"^[\w.-]+$"#, options: .regularExpression) != nil else { return }
+        if url.path.hasSuffix("/api/user/self") {
+            let user = account.userID.isEmpty ? headers?.first { $0.key.lowercased() == "new-api-user" }?.value : account.userID
+            if let user, !user.isEmpty { query.headers = [.init(name: "New-Api-User", value: user)] }
+        }
+        if (try? query.request(for: account)) != nil { account.balanceQuery = query }
+    }
+
     // Never send a balance token to an inferred API host or use it as an inference key.
     private func balanceAccount(_ auth: BalanceAuth, name: String, enabled: Bool) -> APIAccountConfig? {
         let token = trim(auth.token)
@@ -108,6 +153,12 @@ struct BackupProvider: Decodable {
                                        baseURL: base, userID: trim(auth.user), isEnabled: enabled && path.hasSuffix("/api/user/self"))
         account.relayFormat = .user
         account.relayPath = path
+        account.balanceOnly = true
+        account.insecureSkipVerify = insecureTLS ?? insecureSkipVerify
+        if !trim(balancePath).isEmpty || !path.hasSuffix("/api/user/self") {
+            applyQuery(to: &account)
+            account.isEnabled = enabled && account.balanceQuery != nil
+        }
         return account.relayEndpoint(.user) == nil ? nil : account
     }
 }

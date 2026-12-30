@@ -6,6 +6,7 @@ struct AllowanceCard: View, Equatable {
     let model: UsageViewModel
     let snapshot: ProviderSnapshot
     let balanceOnly: Bool
+    let icon: ProviderIcon?
     let busy: Bool
     let mode: PercentageDisplayMode
     let minimal: Bool
@@ -15,6 +16,7 @@ struct AllowanceCard: View, Equatable {
         self.model = model
         self.snapshot = snapshot
         self.balanceOnly = balanceOnly
+        icon = model.config.icon(for: snapshot)
         busy = model.refreshingIDs.contains(snapshot.id)
         mode = model.config.percentageMode
         minimal = model.config.panelCompact == true
@@ -22,7 +24,7 @@ struct AllowanceCard: View, Equatable {
     }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.model === rhs.model && lhs.snapshot == rhs.snapshot && lhs.balanceOnly == rhs.balanceOnly &&
+        lhs.model === rhs.model && lhs.snapshot == rhs.snapshot && lhs.balanceOnly == rhs.balanceOnly && lhs.icon == rhs.icon &&
             lhs.busy == rhs.busy && lhs.mode == rhs.mode && lhs.minimal == rhs.minimal && lhs.series == rhs.series
     }
     @State private var hovering = false
@@ -46,7 +48,7 @@ struct AllowanceCard: View, Equatable {
             VStack(alignment: .leading, spacing: minimal && !balanceOnly ? 5 : 4) {
                 if balanceOnly {
                     HStack(spacing: 6) {
-                        ProviderBrandIconView(kind: snapshot.kind, size: 14)
+                        ProviderBrandIconView(kind: snapshot.kind, size: 14, brand: BrandIconLoader.custom(icon))
                         Text(snapshot.displayName)
                         refresh
                     }
