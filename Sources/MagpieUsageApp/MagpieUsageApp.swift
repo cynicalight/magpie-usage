@@ -8,7 +8,6 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var settingsWindow: NSWindow?
-    private var eventMonitor: Any?
     private var viewModel: UsageViewModel?
 
     static func main() {
@@ -25,7 +24,7 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
 
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.image = Self.makeStatusBarIcon()
+            button.image = BrandIconLoader.trayBirdImage()
             button.imagePosition = .imageLeading
             button.target = self
             button.action = #selector(togglePopover(_:))
@@ -49,7 +48,6 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         popover.contentViewController = NSHostingController(rootView: rootView)
         self.popover = popover
 
-        // Perform one initial refresh on launch so data is ready when user opens the menu bar panel.
         vm.refreshAll()
     }
 
@@ -96,15 +94,5 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.settingsWindow = window
-    }
-
-    private static func makeStatusBarIcon() -> NSImage? {
-        if let symbol = NSImage(systemSymbolName: "bird.fill", accessibilityDescription: "Magpie Usage") {
-            let config = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
-            let configured = symbol.withSymbolConfiguration(config) ?? symbol
-            configured.isTemplate = true
-            return configured
-        }
-        return nil
     }
 }

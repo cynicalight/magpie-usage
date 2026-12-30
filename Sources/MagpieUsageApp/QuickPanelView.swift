@@ -2,53 +2,81 @@ import AppKit
 import MagpieUsageCore
 import SwiftUI
 
+/// 1:1 recreation of `yetone/magpie`'s 440pt frosted macOS tray Quick Panel.
 struct QuickPanelView: View {
     @Bindable var model: UsageViewModel
     let onOpenSettings: () -> Void
     let onQuit: () -> Void
 
-    @State private var spinAngle: Double = 0
+    @State private var hoverRefresh = false
+    @State private var hoverSettings = false
+    @State private var hoverMode = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            headerBar
-            segmentedBar
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
+        ZStack {
+            FrostedPanelBackground(material: .popover, blendingMode: .behindWindow)
+            MagpieTheme.panelBg
 
-            Divider()
-                .overlay(MagpieTheme.line)
+            VStack(spacing: 0) {
+                headerBar
 
-            if model.filteredSnapshots.isEmpty {
-                emptyState
-            } else {
+                segmentedBar
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 9)
+
+                Divider()
+                    .overlay(MagpieTheme.line)
+
                 ScrollView(.vertical, showsIndicators: false) {
-                    LazyVStack(spacing: 8) {
-                        ForEach(model.filteredSnapshots) { snapshot in
-                            ProviderCardView(
-                                snapshot: snapshot,
+                    LazyVStack(spacing: 9) {
+                        // 1. Magpie-style Usage Curve Card (.quota-curve)
+                        if model.selectedFilter != .balances {
+                            UsageCurveChartView(
+                                seriesList: model.historySeries,
+                                fallbackSnapshots: model.snapshots,
                                 percentageMode: model.config.percentageMode,
-                                isCollapsed: model.collapsedIDs.contains(snapshot.id),
-                                isRefreshing: model.refreshingIDs.contains(snapshot.id),
-                                copiedHint: model.copiedHint,
-                                onToggleCollapse: { model.toggleCollapse(snapshot.id) },
-                                onRefresh: { model.refreshSingle(id: snapshot.id) },
-                                onCopyCommand: { cmd in copyToClipboard(cmd) }
+                                selectedRange: $model.selectedHistoryRange
                             )
+                        }
+
+                        // 2. Quiet Summary Strip (.quota-all)
+                        if model.readyCount > 0 {
+                            summaryStrip
+                        }
+
+                        // 3. Provider Quota & Balance Cards (.subscription-card / .pq-card)
+                        if model.filteredSnapshots.isEmpty {
+                            emptyState
+                        } else {
+                            ForEach(model.filteredSnapshots) { snapshot in
+                                ProviderCardView(
+                                    snapshot: snapshot,
+                                    percentageMode: model.config.percentageMode,
+                                    isCollapsed: model.collapsedIDs.contains(snapshot.id),
+                                    isRefreshing: model.refreshingIDs.contains(snapshot.id),
+                                    copiedHint: model.copiedHint,
+                                    onToggleCollapse: {
+                                        withAnimation(.snappy(duration: 0.16)) {
+                                            model.toggleCollapse(snapshot.id)
+                                        }
+                                    },
+                                    onRefresh: { model.refreshSingle(id: snapshot.id) },
+                                    onCopyCommand: { cmd in copyToClipboard(cmd) }
+                                )
+                            }
                         }
                     }
                     .padding(12)
                 }
-                .frame(maxHeight: 430)
+                .frame(minHeight: 210, maxHeight: 468)
+
+                Divider()
+                    .overlay(MagpieTheme.line)
+
+                footerBar
             }
-
-            Divider()
-                .overlay(MagpieTheme.line)
-
-            footerBar
         }
-        .frame(width: 372)
-        .background(MagpieTheme.panelBg)
+        .frame(width: 440)
         .preferredColorScheme(preferredColorScheme)
     }
 
@@ -60,14 +88,19 @@ struct QuickPanelView: View {
         }
     }
 
-    // MARK: - Header
+    // MARK: - Top Header Bar
 
     private var headerBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "bird.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.fg)
+                if let bird = BrandIconLoader.trayBirdImage() {
+                    Image(nsImage: bird)
+                        .renderingMode(.template)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .foregroundStyle(MagpieTheme.fg)
+                        .frame(width: 15, height: 15)
+                }
                 Text("Magpie Usage")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(MagpieTheme.fg)
@@ -82,32 +115,60 @@ struct QuickPanelView: View {
 
             Spacer()
 
+            // Quick Left / Used pill toggle (Magpie's .pq-mode / #quotaMode)
+            Button {
+                withAnimation(.snappy(duration: 0.15)) {
+                    model.togglePercentageMode()
+                }
+            } label: {
+                Text(model.config.percentageMode == .remaining ? "LEFT" : "USED")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .tracking(0.4)
+                    .foregroundStyle(hoverMode ? MagpieTheme.fg : MagpieTheme.muted)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        Capsule()
+                            .fill(hoverMode ? MagpieTheme.pillHover : MagpieTheme.pill)
+                    )
+            }
+            .buttonStyle(.plain)
+            .onHover { hoverMode = $0 }
+            .help("Toggle Remaining % / Used %")
+
             Button(action: { model.refreshAll() }) {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(model.isRefreshing ? MagpieTheme.accent : MagpieTheme.fg2)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(model.isRefreshing ? MagpieTheme.accent : (hoverRefresh ? MagpieTheme.fg : MagpieTheme.fg2))
                     .rotationEffect(.degrees(model.isRefreshing ? 360 : 0))
                     .animation(
                         model.isRefreshing
-                            ? .linear(duration: 0.9).repeatForever(autoreverses: false)
+                            ? .linear(duration: 0.85).repeatForever(autoreverses: false)
                             : .default,
                         value: model.isRefreshing
                     )
                     .frame(width: 24, height: 24)
-                    .background(MagpieTheme.pill.opacity(0.001))
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(hoverRefresh ? MagpieTheme.pill : Color.clear)
+                    )
             }
             .buttonStyle(.plain)
+            .onHover { hoverRefresh = $0 }
             .help("Refresh all providers")
 
             Button(action: onOpenSettings) {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(MagpieTheme.fg2)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(hoverSettings ? MagpieTheme.fg : MagpieTheme.fg2)
                     .frame(width: 24, height: 24)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .background(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(hoverSettings ? MagpieTheme.pill : Color.clear)
+                    )
             }
             .buttonStyle(.plain)
+            .onHover { hoverSettings = $0 }
             .help("Settings")
         }
         .padding(.horizontal, 12)
@@ -122,7 +183,7 @@ struct QuickPanelView: View {
             ForEach(PanelFilter.allCases) { tab in
                 let isSelected = model.selectedFilter == tab
                 Button {
-                    withAnimation(.snappy(duration: 0.18)) {
+                    withAnimation(.snappy(duration: 0.16)) {
                         model.selectedFilter = tab
                     }
                 } label: {
@@ -134,7 +195,7 @@ struct QuickPanelView: View {
                         .background(
                             RoundedRectangle(cornerRadius: 6)
                                 .fill(isSelected ? MagpieTheme.segThumb : Color.clear)
-                                .shadow(color: isSelected ? Color.black.opacity(0.10) : .clear, radius: 1.5, y: 0.5)
+                                .shadow(color: isSelected ? Color.black.opacity(0.11) : .clear, radius: 1.5, y: 0.5)
                         )
                 }
                 .buttonStyle(.plain)
@@ -147,13 +208,63 @@ struct QuickPanelView: View {
         )
     }
 
+    // MARK: - Quiet Summary Strip (.quota-all.pq-all)
+
+    private var summaryStrip: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(MagpieTheme.green)
+                    .frame(width: 6, height: 6)
+                Text("\(model.readyCount)/\(model.snapshots.count) ready")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(MagpieTheme.fg2)
+                    .monospacedDigit()
+            }
+
+            if let lowest = model.lowestOverallRemaining {
+                let shown = model.config.percentageMode == .remaining ? lowest : (1.0 - lowest)
+                let severity = QuotaSeverity.from(remainingFraction: lowest)
+                HStack(spacing: 4) {
+                    Text(model.config.percentageMode == .remaining ? "Lowest" : "Peak")
+                        .foregroundStyle(MagpieTheme.faint)
+                    Text(UsageFormatters.formatPercentage(shown))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(severity == .healthy ? MagpieTheme.fg2 : MagpieTheme.barColor(for: severity))
+                        .monospacedDigit()
+                }
+                .font(.system(size: 10.5))
+            }
+
+            Spacer(minLength: 4)
+
+            if !model.totalBalancesByCurrency.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(model.totalBalancesByCurrency, id: \.currency) { item in
+                        Text(UsageFormatters.formatCurrency(amount: item.amount, currency: item.currency))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(MagpieTheme.fg)
+                            .monospacedDigit()
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 9)
+                .fill(MagpieTheme.fg.opacity(0.035))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(MagpieTheme.lineSoft, lineWidth: 1)
+                )
+        )
+    }
+
     // MARK: - Empty State
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Image(systemName: "tray")
-                .font(.system(size: 20))
-                .foregroundStyle(MagpieTheme.faint)
             Text(model.selectedFilter == .balances ? "No API balance providers configured" : "No providers enabled")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(MagpieTheme.fg2)
@@ -163,17 +274,17 @@ struct QuickPanelView: View {
                 .buttonStyle(.plain)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 32)
+        .padding(.vertical, 28)
     }
 
-    // MARK: - Footer
+    // MARK: - Footer Bar
 
     private var footerBar: some View {
         HStack(spacing: 8) {
             let cadenceText = model.config.refreshIntervalMinutes == 0
                 ? "Manual refresh"
-                : "Every \(model.config.refreshIntervalMinutes)m"
-            Text("\(model.snapshots.count) active · \(cadenceText)")
+                : "Auto \(model.config.refreshIntervalMinutes)m"
+            Text("\(model.snapshots.count) providers · \(cadenceText)")
                 .font(.system(size: 10.5))
                 .foregroundStyle(MagpieTheme.faint)
 
@@ -210,7 +321,7 @@ struct QuickPanelView: View {
     }
 }
 
-// MARK: - Provider Card (.subscription-card)
+// MARK: - Provider Card (.subscription-card / .pq-card)
 
 private struct ProviderCardView: View {
     let snapshot: ProviderSnapshot
@@ -222,38 +333,33 @@ private struct ProviderCardView: View {
     let onRefresh: () -> Void
     let onCopyCommand: (String) -> Void
 
+    @State private var isHovered = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             cardHeader
 
             if !isCollapsed {
                 cardBody
             }
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .background(
             RoundedRectangle(cornerRadius: 10)
-                .fill(MagpieTheme.card)
+                .fill(isHovered ? MagpieTheme.cardHover : MagpieTheme.card)
                 .overlay(
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(MagpieTheme.line, lineWidth: 1)
                 )
-                .shadow(color: Color.black.opacity(0.035), radius: 2, y: 1)
+                .shadow(color: Color.black.opacity(0.038), radius: 2, y: 1)
         )
+        .onHover { isHovered = $0 }
     }
 
     private var cardHeader: some View {
         HStack(spacing: 7) {
-            // Provider brand monogram badge
-            Text(snapshot.kind.shortMonogram)
-                .font(.system(size: 9.5, weight: .bold, design: .rounded))
-                .foregroundStyle(MagpieTheme.brandColor(for: snapshot.kind))
-                .frame(width: 20, height: 20)
-                .background(
-                    RoundedRectangle(cornerRadius: 5.5)
-                        .fill(MagpieTheme.brandColor(for: snapshot.kind).opacity(0.13))
-                )
+            ProviderBrandIconView(kind: snapshot.kind, size: 17)
 
             Text(snapshot.displayName)
                 .font(.system(size: 12.5, weight: .semibold))
@@ -264,7 +370,7 @@ private struct ProviderCardView: View {
                 Text(badge)
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(MagpieTheme.muted)
-                    .padding(.horizontal, 5.5)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
                     .background(
                         Capsule()
@@ -277,18 +383,27 @@ private struct ProviderCardView: View {
 
             if isCollapsed, let summary = collapsedSummaryText {
                 Text(summary)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(MagpieTheme.fg2)
                     .monospacedDigit()
             }
 
+            // Hover-revealed per-card refresh button (Magpie `.pq-card:hover .quota-refresh`)
             Button(action: onRefresh) {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(isRefreshing ? MagpieTheme.accent : MagpieTheme.faint)
+                    .foregroundStyle(isRefreshing ? MagpieTheme.accent : MagpieTheme.muted)
+                    .rotationEffect(.degrees(isRefreshing ? 360 : 0))
+                    .animation(
+                        isRefreshing
+                            ? .linear(duration: 0.85).repeatForever(autoreverses: false)
+                            : .default,
+                        value: isRefreshing
+                    )
                     .frame(width: 18, height: 18)
             }
             .buttonStyle(.plain)
+            .opacity(isHovered || isRefreshing ? 1 : 0.25)
             .help("Refresh \(snapshot.displayName)")
 
             Button(action: onToggleCollapse) {
@@ -330,7 +445,7 @@ private struct ProviderCardView: View {
             }
 
         case .unavailable(let reason, let actionHint):
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(reason)
                     .font(.system(size: 11))
                     .foregroundStyle(MagpieTheme.muted)
@@ -348,7 +463,7 @@ private struct ProviderCardView: View {
                                 .font(.system(size: 9.5))
                                 .foregroundStyle(copiedHint == cmd ? MagpieTheme.green : MagpieTheme.accent)
                         }
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 3.5)
                         .background(
                             RoundedRectangle(cornerRadius: 6)
@@ -366,10 +481,11 @@ private struct ProviderCardView: View {
 
         case .error(let message):
             HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 11))
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(MagpieTheme.red)
-                    .padding(.top, 1)
+                    .frame(width: 14, height: 14)
+                    .background(Circle().fill(MagpieTheme.redSoft))
                 Text(message)
                     .font(.system(size: 11))
                     .foregroundStyle(MagpieTheme.muted)
@@ -383,7 +499,7 @@ private struct ProviderCardView: View {
                 }
 
                 if !snapshot.windows.isEmpty {
-                    VStack(alignment: .leading, spacing: 7) {
+                    VStack(alignment: .leading, spacing: 8) {
                         ForEach(snapshot.windows) { window in
                             QuotaWindowRowView(window: window, percentageMode: percentageMode)
                         }
@@ -423,7 +539,7 @@ private struct QuotaWindowRowView: View {
                     .monospacedDigit()
             }
 
-            // Crisp 4pt Magpie progress track
+            // Crisp 4pt Magpie progress track (.quota-track)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 2)
@@ -437,7 +553,6 @@ private struct QuotaWindowRowView: View {
             }
             .frame(height: 4)
 
-            // Reset countdown & optional detail
             HStack(spacing: 6) {
                 if let resetLine = resetCaption {
                     Text(resetLine)
@@ -487,7 +602,7 @@ private struct QuotaWindowRowView: View {
     }
 }
 
-// MARK: - API Balance Block
+// MARK: - API Balance Block (.quota-balance)
 
 private struct BalanceBlockView: View {
     let balance: BalanceSummary
@@ -495,23 +610,16 @@ private struct BalanceBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency))
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.fg)
-                    .monospacedDigit()
-
                 Text(balance.primaryLabel)
                     .font(.system(size: 11))
                     .foregroundStyle(MagpieTheme.muted)
 
                 Spacer()
 
-                if let rem = balance.remainingFraction {
-                    Text("\(UsageFormatters.formatPercentage(rem)) left")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(MagpieTheme.barColor(for: QuotaSeverity.from(remainingFraction: rem)))
-                        .monospacedDigit()
-                }
+                Text(UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(MagpieTheme.fg)
+                    .monospacedDigit()
             }
 
             if let rem = balance.remainingFraction {
@@ -530,7 +638,7 @@ private struct BalanceBlockView: View {
             if !balance.breakdown.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(balance.breakdown) { item in
-                        HStack(spacing: 3) {
+                        HStack(spacing: 3.5) {
                             Text(item.label)
                                 .foregroundStyle(MagpieTheme.faint)
                             Text(item.value)
@@ -538,13 +646,13 @@ private struct BalanceBlockView: View {
                                 .monospacedDigit()
                         }
                         .font(.system(size: 10.5))
-                        .padding(.horizontal, 6)
+                        .padding(.horizontal, 6.5)
                         .padding(.vertical, 2.5)
                         .background(
-                            RoundedRectangle(cornerRadius: 5)
+                            RoundedRectangle(cornerRadius: 5.5)
                                 .fill(MagpieTheme.cardSub)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 5)
+                                    RoundedRectangle(cornerRadius: 5.5)
                                         .strokeBorder(MagpieTheme.lineSoft, lineWidth: 1)
                                 )
                         )

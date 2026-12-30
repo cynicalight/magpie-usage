@@ -349,4 +349,57 @@ final class MagpieUsageCoreTests: XCTestCase {
         XCTAssertEqual(loaded, cfg)
         XCTAssertEqual(loaded.apiAccounts[0].maskedKey, "sk-1••••cdef")
     }
+
+    func testUsageHistoryStoreRecordQueryAndPruning() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("magpie-history-test-\(UUID().uuidString)")
+        let fileURL = tmpDir.appendingPathComponent("snapshots.jsonl")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let store = UsageHistoryStore(fileURL: fileURL, maxRetentionDays: 30, maxSamples: 100)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let snapOld = ProviderSnapshot(
+            id: "subscription-antigravity",
+            kind: .antigravity,
+            displayName: "Antigravity",
+            status: .ready,
+            windows: [QuotaWindow(id: "gemini-3-pro", title: "Gemini 3 Pro", remainingFraction: 0.90)],
+            updatedAt: now.addingTimeInterval(-3 * 86_400)
+        )
+        let snapRecent = ProviderSnapshot(
+            id: "subscription-antigravity",
+            kind: .antigravity,
+            displayName: "Antigravity",
+            status: .ready,
+            windows: [QuotaWindow(id: "gemini-3-pro", title: "Gemini 3 Pro", remainingFraction: 0.65)],
+            updatedAt: now.addingTimeInterval(-3600)
+        )
+        let snapExpired = ProviderSnapshot(
+            id: "subscription-antigravity",
+            kind: .antigravity,
+            displayName: "Antigravity",
+            status: .ready,
+            windows: [QuotaWindow(id: "gemini-3-pro", title: "Gemini 3 Pro", remainingFraction: 0.50)],
+            updatedAt: now.addingTimeInterval(-45 * 86_400)
+        )
+
+        try store.record(snapshots: [snapExpired], at: now.addingTimeInterval(-45 * 86_400))
+        try store.record(snapshots: [snapOld], at: now.addingTimeInterval(-3 * 86_400))
+        try store.record(snapshots: [snapRecent], at: now.addingTimeInterval(-3600))
+
+        let series24h = store.querySeries(range: .hours24, percentageOnly: true, now: now)
+        XCTAssertEqual(series24h.count, 1)
+        XCTAssertEqual(series24h[0].points.count, 1)
+        XCTAssertEqual(series24h[0].points[0].value, 65.0, accuracy: 0.01)
+
+        let series7d = store.querySeries(range: .days7, percentageOnly: true, now: now)
+        XCTAssertEqual(series7d.count, 1)
+        XCTAssertEqual(series7d[0].points.count, 2)
+        XCTAssertEqual(series7d[0].points[0].value, 90.0, accuracy: 0.01)
+        XCTAssertEqual(series7d[0].points[1].value, 65.0, accuracy: 0.01)
+
+        // Expired 45-day sample must have been pruned.
+        XCTAssertEqual(store.loadAll().count, 2)
+    }
 }

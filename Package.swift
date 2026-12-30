@@ -24,7 +24,10 @@ let package = Package(
         .executableTarget(
             name: "MagpieUsageApp",
             dependencies: ["MagpieUsageCore"],
-            path: "Sources/MagpieUsageApp"
+            path: "Sources/MagpieUsageApp",
+            resources: [
+                .copy("Resources")
+            ]
         ),
         .testTarget(
             name: "MagpieUsageCoreTests",

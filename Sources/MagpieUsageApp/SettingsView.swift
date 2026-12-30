@@ -13,7 +13,7 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "slider.horizontal.3") }
 
             subscriptionsTab
-                .tabItem { Label("Subscriptions", systemImage: "sparkles") }
+                .tabItem { Label("Subscriptions", systemImage: "chart.xyaxis.line") }
 
             apiKeysTab
                 .tabItem { Label("API Keys", systemImage: "key.fill") }
@@ -21,7 +21,7 @@ struct SettingsView: View {
             aboutTab
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 540, height: 420)
+        .frame(width: 540, height: 430)
         .sheet(item: $editingAccount) { account in
             APIAccountEditorSheet(
                 account: account,
@@ -126,12 +126,15 @@ struct SettingsView: View {
                             model.saveConfig()
                         }
                     )) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(kind.defaultDisplayName)
-                                .font(.body)
-                            Text(subscriptionSubtitle(for: kind))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                        HStack(spacing: 9) {
+                            ProviderBrandIconView(kind: kind, size: 18)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(kind.defaultDisplayName)
+                                    .font(.body)
+                                Text(subscriptionSubtitle(for: kind))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
@@ -182,9 +185,12 @@ struct SettingsView: View {
 
             if model.config.apiAccounts.isEmpty {
                 VStack(spacing: 8) {
-                    Image(systemName: "key")
-                        .font(.system(size: 24))
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 10) {
+                        ForEach([ProviderKind.openRouter, .deepSeek, .siliconFlow, .moonshot, .miniMax], id: \.self) { kind in
+                            ProviderBrandIconView(kind: kind, size: 20)
+                                .opacity(0.75)
+                        }
+                    }
                     Text("No API balance accounts added yet")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -209,6 +215,8 @@ struct SettingsView: View {
                                 }
                             ))
                             .labelsHidden()
+
+                            ProviderBrandIconView(kind: account.kind, size: 18)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(account.effectiveDisplayName)
@@ -246,9 +254,14 @@ struct SettingsView: View {
     private var aboutTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(systemName: "bird.fill")
-                    .font(.system(size: 28))
-                    .foregroundStyle(MagpieTheme.accent)
+                if let bird = BrandIconLoader.trayBirdImage() {
+                    Image(nsImage: bird)
+                        .renderingMode(.template)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .foregroundStyle(MagpieTheme.accent)
+                        .frame(width: 28, height: 28)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Magpie Usage")
                         .font(.title3.bold())
@@ -264,7 +277,7 @@ struct SettingsView: View {
                 Text("Open Source & Acknowledgments")
                     .font(.subheadline.bold())
                 Text("• Licensed under the MIT License.")
-                Text("• Menu bar panel aesthetic & quota card design inspired by yetone/magpie.")
+                Text("• Menu bar panel aesthetic, usage curve, & quota card design inspired by yetone/magpie.")
                 Text("• Antigravity (`agy`) compliant CLI quota strategy & provider references inspired by steipete/CodexBar.")
                 Text("• 100% local, pure read-only, zero telemetry, zero proxy gateway.")
             }
@@ -273,17 +286,32 @@ struct SettingsView: View {
 
             Divider()
 
-            HStack {
-                Text("Local config: \(model.configStore.fileURL.path)")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                Button("Reveal in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([model.configStore.fileURL])
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Config: \(model.configStore.fileURL.path)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button("Reveal") {
+                        NSWorkspace.shared.activateFileViewerSelecting([model.configStore.fileURL])
+                    }
+                    .controlSize(.small)
                 }
-                .controlSize(.small)
+
+                HStack {
+                    Text("History: \(model.historyStore.fileURL.path)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Spacer()
+                    Button("Reveal") {
+                        NSWorkspace.shared.activateFileViewerSelecting([model.historyStore.fileURL])
+                    }
+                    .controlSize(.small)
+                }
             }
 
             Spacer()
@@ -303,7 +331,7 @@ private struct APIAccountEditorSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section(isNew ? "Add \(account.kind.defaultDisplayName)" : "Edit \(account.kind.defaultDisplayName)") {
+                Section {
                     TextField("Display Name", text: $account.name)
                     SecureField("API Key / Access Token", text: $account.apiKey)
                     TextField("Base URL", text: $account.baseURL)
@@ -317,6 +345,11 @@ private struct APIAccountEditorSheet: View {
                         Text("Requires an organization Admin API Key to read monthly cost reports.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    HStack(spacing: 6) {
+                        ProviderBrandIconView(kind: account.kind, size: 15)
+                        Text(isNew ? "Add \(account.kind.defaultDisplayName)" : "Edit \(account.kind.defaultDisplayName)")
                     }
                 }
             }
@@ -334,6 +367,6 @@ private struct APIAccountEditorSheet: View {
             }
             .padding(14)
         }
-        .frame(width: 440, height: account.kind == .customRelay ? 310 : 265)
+        .frame(width: 440, height: account.kind == .customRelay ? 315 : 270)
     }
 }

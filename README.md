@@ -7,12 +7,11 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 ## Highlights
 
 - **Native macOS Menu Bar App**: Pure Swift 6 + SwiftUI + AppKit (`NSStatusItem` + frosted `NSPopover`), ~2.2 MB Apple Silicon binary, `LSUIElement = true` (no Dock icon), automatic macOS Light / Dark mode adaptation.
-- **Magpie-Inspired Visual Polish**:
-  - Frosted tray surface (`#f2f2f5` light / `#1b1c20` dark) with crisp `10pt` provider cards and hairline borders.
-  - Segmented filter bar (`All` · `Subscriptions` · `Balances`) with elevated thumb.
-  - Tabular-nums percentages, balances, and reset countdowns (`Resets in 4h 12m · 21:00`).
-  - `4pt` rounded quota progress bars with semantic severity colors (accent / amber ≤ 25% / red ≤ 10%).
-  - Collapsible provider cards and per-card refresh actions.
+- **Magpie-Inspired Visual Polish (1:1 Recreation)**:
+  - `440pt` frosted `NSVisualEffectView` tray panel (`#f2f2f5` light / `#1b1c20` dark) with crisp `10pt` provider cards, hover highlights, and hairline borders.
+  - **Smooth Usage Curve Chart** (`.quota-curve` / `.led-chart`): Fritsch–Carlson monotone cubic spline (`curveMonotoneX`), gradient area fill, dashed grid & "now" guide, `24h / 7d / 30d` range pills, interactive hover crosshair + frosted tooltip, click-to-expand height, and local JSONL history persistence (`~/.config/magpie-usage/history/snapshots.jsonl`).
+  - **Real Vector Brand Icons**: Crisp bundled vector PDF brand logos for all 12 providers (Antigravity, Codex, Claude Code, Gemini, OpenRouter, DeepSeek, SiliconFlow, Moonshot/Kimi, MiniMax, OpenAI, Anthropic, NewAPI/OneAPI) with automatic Light/Dark template tinting for monochrome marks, plus Magpie's bird silhouette menu bar template icon.
+  - Segmented filter bar (`All` · `Subscriptions` · `Balances`), quick `LEFT / USED` toggle pill, quiet summary strip, tabular-nums percentages/balances/reset countdowns, and `4pt` rounded semantic quota progress bars.
 - **Strictly Compliant Antigravity (`agy`) Monitoring**:
   - Uses **only** the official, unmodified `agy` CLI (`>= 1.5.22`) read-only command `agy usage --json`, or an opt-in passive `statusLine` JSON snapshot.
   - Runs with closed stdin, private temp working directory, `AGY_CLI_DISABLE_AUTO_UPDATE=true`, browser-launch guards (`BROWSER=/usr/bin/false`), 30s timeout, and 1 MiB output cap.

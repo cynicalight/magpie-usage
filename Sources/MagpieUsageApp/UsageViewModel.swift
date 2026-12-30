@@ -1,4 +1,3 @@
-import Combine
 import Foundation
 import MagpieUsageCore
 import Observation
@@ -16,6 +15,10 @@ enum PanelFilter: String, CaseIterable, Identifiable {
 final class UsageViewModel {
     var config: AppConfig
     var snapshots: [ProviderSnapshot] = []
+    var historySeries: [HistorySeries] = []
+    var selectedHistoryRange: HistoryTimeRange = .hours24 {
+        didSet { reloadHistory() }
+    }
     var isRefreshing: Bool = false
     var refreshingIDs: Set<String> = []
     var lastRefreshAt: Date?
@@ -24,14 +27,20 @@ final class UsageViewModel {
     var copiedHint: String?
 
     let configStore: ConfigStore
+    let historyStore: UsageHistoryStore
     private let apiClient = APIBalanceClient()
     private var autoRefreshTask: Task<Void, Never>?
     var onStatusBarUpdate: (@MainActor (String?) -> Void)?
 
-    init(configStore: ConfigStore = ConfigStore()) {
+    init(
+        configStore: ConfigStore = ConfigStore(),
+        historyStore: UsageHistoryStore = UsageHistoryStore()
+    ) {
         self.configStore = configStore
+        self.historyStore = historyStore
         self.config = configStore.load()
         seedPlaceholders()
+        reloadHistory()
         scheduleAutoRefresh()
     }
 
@@ -46,9 +55,28 @@ final class UsageViewModel {
         }
     }
 
+    var readyCount: Int {
+        snapshots.filter { $0.status == .ready }.count
+    }
+
+    var lowestOverallRemaining: Double? {
+        snapshots.compactMap(\.lowestRemainingFraction).min()
+    }
+
+    var totalBalancesByCurrency: [(currency: String, amount: Double)] {
+        var totals: [String: Double] = [:]
+        for snap in snapshots where snap.status == .ready {
+            if let bal = snap.balance, !bal.isSpendOnly {
+                totals[bal.currency, default: 0] += bal.primaryAmount
+            }
+        }
+        return totals
+            .map { (currency: $0.key, amount: $0.value) }
+            .sorted { $0.currency < $1.currency }
+    }
+
     var menuBarLabel: String? {
         guard config.showMenuBarPercentage else { return nil }
-        // Prefer Antigravity's lowest remaining fraction, otherwise first ready subscription.
         if let agy = snapshots.first(where: { $0.kind == .antigravity }),
            let frac = agy.lowestRemainingFraction
         {
@@ -64,6 +92,11 @@ final class UsageViewModel {
         return nil
     }
 
+    func togglePercentageMode() {
+        config.percentageMode = (config.percentageMode == .remaining) ? .used : .remaining
+        saveConfig()
+    }
+
     func saveConfig() {
         try? configStore.save(config)
         scheduleAutoRefresh()
@@ -77,6 +110,10 @@ final class UsageViewModel {
         } else {
             collapsedIDs.insert(id)
         }
+    }
+
+    func reloadHistory() {
+        historySeries = historyStore.querySeries(range: selectedHistoryRange, percentageOnly: true)
     }
 
     func refreshAll() {
@@ -117,7 +154,6 @@ final class UsageViewModel {
                 }
             }
 
-            // Preserve stable display order: subscriptions first, then API accounts.
             var ordered: [ProviderSnapshot] = []
             for kind in subKinds {
                 let id = "subscription-\(kind.rawValue)"
@@ -133,6 +169,8 @@ final class UsageViewModel {
 
             self.snapshots = ordered
             self.lastRefreshAt = Date()
+            _ = try? self.historyStore.record(snapshots: ordered)
+            self.reloadHistory()
             self.isRefreshing = false
             self.onStatusBarUpdate?(self.menuBarLabel)
         }
@@ -164,6 +202,8 @@ final class UsageViewModel {
 
             if let updated, let idx = self.snapshots.firstIndex(where: { $0.id == id }) {
                 self.snapshots[idx] = updated
+                _ = try? self.historyStore.record(snapshots: [updated])
+                self.reloadHistory()
             }
             self.refreshingIDs.remove(id)
             self.lastRefreshAt = Date()
