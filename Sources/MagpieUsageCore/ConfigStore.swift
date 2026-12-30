@@ -1,0 +1,146 @@
+import Foundation
+
+public enum PercentageDisplayMode: String, Codable, Sendable, CaseIterable {
+    case remaining
+    case used
+
+    public var label: String {
+        switch self {
+        case .remaining: return "Remaining %"
+        case .used: return "Used %"
+        }
+    }
+}
+
+public enum AppAppearance: String, Codable, Sendable, CaseIterable {
+    case system
+    case light
+    case dark
+
+    public var label: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+}
+
+public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
+    public var id: String
+    public var kind: ProviderKind
+    public var name: String
+    public var apiKey: String
+    public var baseURL: String
+    /// Optional user ID header for NewAPI / OneAPI (`/api/user/self` requires `New-Api-User` / `Rix-Api-User`).
+    public var userID: String
+    public var isEnabled: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        kind: ProviderKind,
+        name: String? = nil,
+        apiKey: String = "",
+        baseURL: String? = nil,
+        userID: String = "",
+        isEnabled: Bool = true
+    ) {
+        self.id = id
+        self.kind = kind
+        self.name = name ?? kind.defaultDisplayName
+        self.apiKey = apiKey
+        self.baseURL = baseURL ?? kind.defaultBaseURL ?? ""
+        self.userID = userID
+        self.isEnabled = isEnabled
+    }
+
+    public var effectiveDisplayName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? kind.defaultDisplayName : trimmed
+    }
+
+    public var effectiveBaseURL: String {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = trimmed.isEmpty ? (kind.defaultBaseURL ?? "") : trimmed
+        return raw.hasSuffix("/") ? String(raw.dropLast()) : raw
+    }
+
+    public var maskedKey: String {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count > 8 else { return trimmed.isEmpty ? "Not set" : "••••" }
+        let prefix = trimmed.prefix(4)
+        let suffix = trimmed.suffix(4)
+        return "\(prefix)••••\(suffix)"
+    }
+}
+
+public struct AppConfig: Codable, Sendable, Equatable {
+    /// Conservative refresh cadence in minutes. 0 = Manual Only (default).
+    public var refreshIntervalMinutes: Int
+    public var percentageMode: PercentageDisplayMode
+    public var showMenuBarPercentage: Bool
+    public var appearance: AppAppearance
+    public var antigravitySourceMode: AntigravitySourceMode
+    public var antigravityCLIPath: String
+    public var enabledSubscriptions: [ProviderKind]
+    public var apiAccounts: [APIAccountConfig]
+
+    public init(
+        refreshIntervalMinutes: Int = 0,
+        percentageMode: PercentageDisplayMode = .remaining,
+        showMenuBarPercentage: Bool = true,
+        appearance: AppAppearance = .system,
+        antigravitySourceMode: AntigravitySourceMode = .auto,
+        antigravityCLIPath: String = "",
+        enabledSubscriptions: [ProviderKind] = [.antigravity, .codex, .claudeCode, .geminiCLI],
+        apiAccounts: [APIAccountConfig] = []
+    ) {
+        self.refreshIntervalMinutes = refreshIntervalMinutes
+        self.percentageMode = percentageMode
+        self.showMenuBarPercentage = showMenuBarPercentage
+        self.appearance = appearance
+        self.antigravitySourceMode = antigravitySourceMode
+        self.antigravityCLIPath = antigravityCLIPath
+        self.enabledSubscriptions = enabledSubscriptions
+        self.apiAccounts = apiAccounts
+    }
+
+    public static let `default` = AppConfig()
+}
+
+public struct ConfigStore: Sendable {
+    public let fileURL: URL
+
+    public init(fileURL: URL? = nil) {
+        if let fileURL {
+            self.fileURL = fileURL
+        } else {
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            self.fileURL = home
+                .appendingPathComponent(".config", isDirectory: true)
+                .appendingPathComponent("magpie-usage", isDirectory: true)
+                .appendingPathComponent("config.json", isDirectory: false)
+        }
+    }
+
+    public func load() -> AppConfig {
+        guard FileManager.default.fileExists(atPath: fileURL.path),
+              let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode(AppConfig.self, from: data)
+        else {
+            return .default
+        }
+        return decoded
+    }
+
+    public func save(_ config: AppConfig) throws {
+        let dir = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(config)
+        try data.write(to: fileURL, options: [.atomic])
+        // Restrict permissions to owner read/write only (0600) because API keys may be stored locally.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+    }
+}

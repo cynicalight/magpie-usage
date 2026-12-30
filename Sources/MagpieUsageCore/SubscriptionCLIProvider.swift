@@ -1,0 +1,204 @@
+import Foundation
+
+/// Read-only parser for `codexbar usage --provider <name> --json` output (used optionally for Codex / Claude / Gemini).
+public enum CodexBarCLIParser {
+    public static func parseUsageJSON(_ data: Data, kind: ProviderKind) throws -> ProviderSnapshot {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+
+        // CodexBar CLI outputs either a single object or an array of provider entries.
+        let entry: Entry
+        if let list = try? decoder.decode([Entry].self, from: data), let first = list.first {
+            entry = first
+        } else {
+            entry = try decoder.decode(Entry.self, from: data)
+        }
+
+        if let err = entry.error?.message, !err.isEmpty {
+            return ProviderSnapshot(
+                id: "subscription-\(kind.rawValue)",
+                kind: kind,
+                displayName: kind.defaultDisplayName,
+                badgeText: entry.usage?.planName ?? "CLI",
+                sourceLabel: entry.source ?? "codexbar",
+                status: .unavailable(reason: err, actionHint: nil)
+            )
+        }
+
+        guard let usage = entry.usage else {
+            return ProviderSnapshot(
+                id: "subscription-\(kind.rawValue)",
+                kind: kind,
+                displayName: kind.defaultDisplayName,
+                sourceLabel: entry.source ?? "codexbar",
+                status: .unavailable(reason: "No quota data returned.", actionHint: nil)
+            )
+        }
+
+        var windows: [QuotaWindow] = []
+        if let primary = usage.primary {
+            windows.append(makeWindow(id: "primary", defaultTitle: "Session (5h)", payload: primary))
+        }
+        if let secondary = usage.secondary {
+            windows.append(makeWindow(id: "secondary", defaultTitle: "Weekly", payload: secondary))
+        }
+        if let tertiary = usage.tertiary {
+            windows.append(makeWindow(id: "tertiary", defaultTitle: "Model Limit", payload: tertiary))
+        }
+
+        guard !windows.isEmpty else {
+            return ProviderSnapshot(
+                id: "subscription-\(kind.rawValue)",
+                kind: kind,
+                displayName: kind.defaultDisplayName,
+                badgeText: usage.planName,
+                sourceLabel: entry.source ?? "codexbar",
+                status: .unavailable(reason: "No active quota windows.", actionHint: nil)
+            )
+        }
+
+        return ProviderSnapshot(
+            id: "subscription-\(kind.rawValue)",
+            kind: kind,
+            displayName: kind.defaultDisplayName,
+            badgeText: usage.planName ?? "Subscription",
+            sourceLabel: entry.source ?? "codexbar",
+            status: .ready,
+            windows: windows,
+            updatedAt: Date()
+        )
+    }
+
+    private static func makeWindow(id: String, defaultTitle: String, payload: WindowPayload) -> QuotaWindow {
+        let remainingFraction: Double?
+        if let rem = payload.remainingPercent {
+            remainingFraction = rem / 100.0
+        } else if let used = payload.usedPercent {
+            remainingFraction = (100.0 - used) / 100.0
+        } else if let remFrac = payload.remainingFraction {
+            remainingFraction = remFrac
+        } else {
+            remainingFraction = nil
+        }
+
+        let resetDate = UsageFormatters.parseResetISO8601(payload.resetsAt ?? payload.resetTime)
+        let title = payload.label?.isEmpty == false ? payload.label! : defaultTitle
+        return QuotaWindow(
+            id: id,
+            title: title,
+            remainingFraction: remainingFraction,
+            resetAt: resetDate,
+            resetDescription: payload.resetDescription
+        )
+    }
+
+    private struct Entry: Decodable {
+        let provider: String?
+        let source: String?
+        let usage: UsagePayload?
+        let error: ErrorPayload?
+    }
+
+    private struct ErrorPayload: Decodable {
+        let message: String?
+    }
+
+    private struct UsagePayload: Decodable {
+        let planName: String?
+        let primary: WindowPayload?
+        let secondary: WindowPayload?
+        let tertiary: WindowPayload?
+    }
+
+    private struct WindowPayload: Decodable {
+        let label: String?
+        let usedPercent: Double?
+        let remainingPercent: Double?
+        let remainingFraction: Double?
+        let resetsAt: String?
+        let resetTime: String?
+        let resetDescription: String?
+    }
+}
+
+/// Read-only subscription provider client for Codex, Claude Code, and Gemini CLI.
+/// Delegates read-only queries to `codexbar` CLI when available, without modifying any agent config or running proxies.
+public struct SubscriptionCLIProviderClient: Sendable {
+    public let kind: ProviderKind
+
+    public init(kind: ProviderKind) {
+        self.kind = kind
+    }
+
+    private var codexBarProviderArg: String {
+        switch kind {
+        case .codex: return "codex"
+        case .claudeCode: return "claude"
+        case .geminiCLI: return "gemini"
+        default: return kind.rawValue
+        }
+    }
+
+    private var nativeCLIName: String {
+        switch kind {
+        case .codex: return "codex"
+        case .claudeCode: return "claude"
+        case .geminiCLI: return "gemini"
+        default: return kind.rawValue
+        }
+    }
+
+    public func fetch() async -> ProviderSnapshot {
+        // 1. Prefer read-only `codexbar usage --provider <name> --json` if installed.
+        if let codexbarPath = SafeProcessRunner.resolveExecutable(name: "codexbar") {
+            do {
+                let result = try await SafeProcessRunner.run(
+                    executablePath: codexbarPath,
+                    arguments: ["usage", "--provider", codexBarProviderArg, "--json", "--no-color"],
+                    timeoutSeconds: 25
+                )
+                if !result.timedOut, !result.stdout.isEmpty,
+                   let parsed = try? CodexBarCLIParser.parseUsageJSON(result.stdout, kind: kind)
+                {
+                    return parsed
+                }
+            } catch {
+                // Fall through to local CLI presence check.
+            }
+        }
+
+        // 2. Fallback: purely passive local CLI installation check.
+        if let cliPath = SafeProcessRunner.resolveExecutable(name: nativeCLIName) {
+            let verResult = try? await SafeProcessRunner.run(
+                executablePath: cliPath,
+                arguments: ["--version"],
+                timeoutSeconds: 5
+            )
+            let version = verResult.flatMap {
+                String(data: $0.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return ProviderSnapshot(
+                id: "subscription-\(kind.rawValue)",
+                kind: kind,
+                displayName: kind.defaultDisplayName,
+                badgeText: version?.isEmpty == false ? version : "CLI",
+                sourceLabel: nativeCLIName,
+                status: .unavailable(
+                    reason: "CLI installed. Install codexbar CLI for read-only quota metrics.",
+                    actionHint: "brew install steipete/tap/codexbar"
+                )
+            )
+        }
+
+        return ProviderSnapshot(
+            id: "subscription-\(kind.rawValue)",
+            kind: kind,
+            displayName: kind.defaultDisplayName,
+            sourceLabel: nativeCLIName,
+            status: .unavailable(
+                reason: "\(kind.defaultDisplayName) CLI not detected on this Mac.",
+                actionHint: nil
+            )
+        )
+    }
+}
