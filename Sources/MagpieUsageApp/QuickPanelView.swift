@@ -28,7 +28,7 @@ struct QuickPanelView: View {
             }
             MagpieTheme.lineSoft.frame(height: 1)
             HStack(spacing: 8) {
-                if model.isRefreshing { Text("Refreshing…") }
+                if model.isRefreshing { Text("Refreshing \(model.refreshingIDs.count)…") }
                 else if let date = model.lastRefreshAt {
                     TimelineView(.periodic(from: .now, by: 30)) { time in
                         Text("Updated " + UsageFormatters.formatRelativeAge(from: date, now: time.date).lowercased())

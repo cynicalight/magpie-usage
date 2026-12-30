@@ -65,8 +65,9 @@ final class UsageViewModel {
     }
     var snapshots: [ProviderSnapshot] = []
     var pacingSeries: [PacingSeries] = []
-    var isRefreshing: Bool = false
-    var refreshingIDs: Set<String> = []
+    var isRefreshing: Bool { !refreshingIDs.isEmpty }
+    private(set) var refreshingIDs: Set<String> = []
+    private var historyWrite: Task<Void, Never>?
     var lastRefreshAt: Date?
     var menuBarImage: NSImage?
 
@@ -132,99 +133,69 @@ final class UsageViewModel {
         pacingSeries = historyStore.queryPacingSeries(snapshots: snapshots)
     }
 
-    func refreshAll() {
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        let currentConfig = config
-        let subKinds = currentConfig.enabledSubscriptions
-        let apiAccounts = currentConfig.apiAccounts.filter(\.isEnabled)
+    func refreshAll() { refresh(only: nil) }
+
+    func refreshSingle(id: String) { refresh(only: id) }
+
+    private func refresh(only target: String?) {
+        let request = config
+        let subscriptions = request.enabledSubscriptions.filter { kind in
+            let id = "subscription-\(kind.rawValue)"
+            return (target == nil || target == id) && refreshingIDs.insert(id).inserted
+        }
+        let accounts = request.apiAccounts.filter { account in
+            account.isEnabled && (target == nil || target == account.id) && refreshingIDs.insert(account.id).inserted
+        }
+        guard !subscriptions.isEmpty || !accounts.isEmpty else { return }
 
         Task {
-            var results: [String: ProviderSnapshot] = [:]
-
             await withTaskGroup(of: ProviderSnapshot.self) { group in
-                for kind in subKinds {
+                for kind in subscriptions {
                     group.addTask {
                         if kind == .antigravity {
-                            let client = AntigravityProviderClient(
-                                sourceMode: currentConfig.antigravitySourceMode,
-                                customCLIPath: currentConfig.antigravityCLIPath.isEmpty ? nil : currentConfig.antigravityCLIPath
-                            )
-                            return await client.fetch()
-                        } else {
-                            let client = SubscriptionCLIProviderClient(kind: kind)
-                            return await client.fetch()
+                            return await AntigravityProviderClient(sourceMode: request.antigravitySourceMode,
+                                                                   customCLIPath: request.antigravityCLIPath).fetch()
                         }
+                        return await SubscriptionCLIProviderClient(kind: kind).fetch()
                     }
                 }
-
-                for account in apiAccounts {
-                    let client = self.apiClient
-                    group.addTask {
-                        await client.fetch(account: account)
-                    }
+                for account in accounts {
+                    group.addTask { [apiClient] in await apiClient.fetch(account: account) }
                 }
-
                 for await snapshot in group {
-                    results[snapshot.id] = snapshot
+                    refreshingIDs.remove(snapshot.id)
+                    guard let index = snapshots.firstIndex(where: { $0.id == snapshot.id }) else { continue }
+                    // An edit can change credentials or the CLI path while a read is in flight.
+                    if snapshot.kind == .antigravity && (config.antigravityCLIPath != request.antigravityCLIPath ||
+                        config.antigravitySourceMode != request.antigravitySourceMode) ||
+                        snapshot.kind.category == .apiBalance && !accounts.contains(where: { $0.id == snapshot.id && config.apiAccounts.contains($0) }) {
+                        refreshSingle(id: snapshot.id)
+                        continue
+                    }
+                    snapshots[index] = snapshot
+                    lastRefreshAt = Date()
+                    onStatusBarUpdate?(statusBarState)
+                    record(snapshot)
                 }
             }
-
-            var ordered: [ProviderSnapshot] = []
-            for kind in subKinds {
-                let id = "subscription-\(kind.rawValue)"
-                if let snap = results[id] {
-                    ordered.append(snap)
-                }
-            }
-            for account in apiAccounts {
-                if let snap = results[account.id] {
-                    ordered.append(snap)
-                }
-            }
-
-            self.snapshots = ordered
-            if self.config != currentConfig { self.syncSnapshotsWithConfig() }
-            self.lastRefreshAt = Date()
-            _ = try? self.historyStore.record(snapshots: ordered)
-            self.rebuildPacingSeries()
-            self.isRefreshing = false
-            self.onStatusBarUpdate?(self.statusBarState)
         }
     }
 
-    func refreshSingle(id: String) {
-        guard !refreshingIDs.contains(id) else { return }
-        refreshingIDs.insert(id)
-        let currentConfig = config
-
-        Task {
-            let updated: ProviderSnapshot?
-            if id == "subscription-antigravity" {
-                let client = AntigravityProviderClient(
-                    sourceMode: currentConfig.antigravitySourceMode,
-                    customCLIPath: currentConfig.antigravityCLIPath.isEmpty ? nil : currentConfig.antigravityCLIPath
-                )
-                updated = await client.fetch()
-            } else if id.hasPrefix("subscription-"),
-                      let raw = id.split(separator: "-").last.map(String.init),
-                      let kind = ProviderKind(rawValue: raw)
-            {
-                updated = await SubscriptionCLIProviderClient(kind: kind).fetch()
-            } else if let account = currentConfig.apiAccounts.first(where: { $0.id == id }) {
-                updated = await apiClient.fetch(account: account)
-            } else {
-                updated = nil
-            }
-
-            if let updated, let idx = self.snapshots.firstIndex(where: { $0.id == id }) {
-                self.snapshots[idx] = updated
-                _ = try? self.historyStore.record(snapshots: [updated])
-                self.rebuildPacingSeries()
-            }
-            self.refreshingIDs.remove(id)
-            self.lastRefreshAt = Date()
-            self.onStatusBarUpdate?(self.statusBarState)
+    // Serialize JSONL read-modify-write operations without blocking UI or other providers.
+    private func record(_ snapshot: ProviderSnapshot) {
+        let previous = historyWrite
+        let store = historyStore
+        let now = Date()
+        historyWrite = Task { [weak self] in
+            await previous?.value
+            let series = await Task.detached(priority: .utility) {
+                _ = try? store.record(snapshots: [snapshot], at: now)
+                guard !snapshot.windows.isEmpty else { return [PacingSeries]() }
+                return store.queryPacingSeries(snapshots: [snapshot], now: now)
+            }.value
+            guard let self, self.snapshots.contains(where: { $0.id == snapshot.id }) else { return }
+            self.pacingSeries.removeAll { $0.providerId == snapshot.id }
+            self.pacingSeries.append(contentsOf: series)
         }
     }
 

@@ -9,13 +9,14 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 - **Native macOS menu bar app**: Swift 6, SwiftUI, AppKit and Swift Charts. No Dock icon. Choose System, Light or Dark in General.
 - **Quick panel**:
   - Click the menu bar item to open one 440 pt feed. **Arrange** reorders or hides cards in the panel only. **Detailed** switches between rings and minimal rows. Click a ring or the Left/Used pill to switch the allowance display.
-  - **Quota pacing**: The small chart plots remaining allowance against an even burn. Green means more left than expected, amber means less. Click to compare all active windows with a known duration and reset. The enlarged chart plots usage instead: above the diagonal means faster spending. Local history lives in `~/.config/magpie-usage/history/snapshots.jsonl`.
+  - **Quota pacing**: The small chart follows Left or Used. The first segment connects the assumed full start of the cycle to the first reading. The signed difference compares the selected percentage to an even burn. Green means on or under budget, amber means faster spending. Click to compare all active windows with a known duration and reset. The enlarged chart plots usage: above the diagonal means faster spending. Local history lives in `~/.config/magpie-usage/history/snapshots.jsonl`.
+  - **Refresh**: Enabled providers update independently as results arrive. Hover a card to refresh only that provider.
   - Bundled PDF brand icons for all 12 providers, with light/dark template tinting for monochrome marks.
 - **Settings → Allowances**: Preview the actual menu bar image. Choose providers, drag logos to reorder, select windows, switch between logos, numbers or both, and optionally include pace. Quotas stack in pairs, shortest cycles first. The bird keeps the panel accessible when nothing is selected.
 - **Providers**: Search, switch providers on or off, or choose **Add a provider**. Open a row to edit a key, endpoint or local subscription source. Expand **Turned off** to restore a disabled provider.
 - **Strictly Compliant Antigravity (`agy`) Monitoring**:
   - Uses **only** the official, unmodified `agy` CLI (`>= 1.5.22`) read-only command `agy usage --json`, or an opt-in passive `statusLine` JSON snapshot.
-  - Runs with closed stdin, private temp working directory, `AGY_CLI_DISABLE_AUTO_UPDATE=true`, browser-launch guards (`BROWSER=/usr/bin/false`), 30s timeout, and 1 MiB output cap.
+  - Runs with closed stdin, private temp working directory, `AGY_CLI_DISABLE_AUTO_UPDATE=true`, browser-launch guards (`BROWSER=/usr/bin/false`), 12s usage timeout, and 1 MiB output cap.
   - **Zero** third-party Google OAuth, **zero** cookie/token extraction, **zero** local internal RPC port probing, and **zero** direct Google internal HTTP requests.
   - Manual refresh by default. General and Allowances offer 3, 5, 15, 30 and 60 minute intervals.
 - **Local-Only Storage**: Configuration and API keys are saved strictly on-device at `~/.config/magpie-usage/config.json` with `0600` permissions.

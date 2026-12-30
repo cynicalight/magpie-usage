@@ -110,6 +110,10 @@ public struct PacingSeries: Sendable, Equatable, Identifiable {
         return currentUsedPercent / currentElapsedPercent
     }
 
+    public func deltaPercent(_ mode: PercentageDisplayMode) -> Int {
+        Int(((currentUsedPercent - currentElapsedPercent) * (mode == .remaining ? -1 : 1)).rounded())
+    }
+
     public var isOverPace: Bool {
         currentUsedPercent - currentElapsedPercent > 1e-9
     }

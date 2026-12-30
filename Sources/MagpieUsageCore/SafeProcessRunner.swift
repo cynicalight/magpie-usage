@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct ProcessResult: Sendable {
     public let exitCode: Int32
@@ -9,6 +10,28 @@ public struct ProcessResult: Sendable {
 
 public enum SafeProcessRunner {
     public static let defaultMaxOutputBytes = 1_048_576 // 1 MiB
+
+    private static let launchEnvironment: [String: String] = {
+        var env = ProcessInfo.processInfo.environment
+        env["BROWSER"] = "/usr/bin/false"
+        env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
+        env["NO_COLOR"] = "1"
+        let home = env["HOME"] ?? FileManager.default.homeDirectoryForCurrentUser.path
+        let path = env["PATH"] ?? "/usr/bin:/bin"
+        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:\(path)"
+        return env
+    }()
+
+    private static let paths = OSAllocatedUnfairLock(initialState: [String: String]())
+    static func executable(_ name: String, override: String? = nil, envKey: String? = nil) -> String? {
+        let key = "\(name):\(override ?? "")"
+        if let path = paths.withLock({ $0[key] }), FileManager.default.isExecutableFile(atPath: path) {
+            return path
+        }
+        let path = resolveExecutable(name: name, explicitPath: override, envPathKey: envKey, environment: launchEnvironment)
+        if let path { paths.withLock { $0[key] = path } }
+        return path
+    }
 
     /// Resolves a CLI executable from an explicit path, an environment variable, or standard macOS/Homebrew directories.
     public static func resolveExecutable(
@@ -64,7 +87,7 @@ public enum SafeProcessRunner {
         executablePath: String,
         arguments: [String],
         extraEnvironment: [String: String] = [:],
-        timeoutSeconds: TimeInterval = 30,
+        timeoutSeconds: TimeInterval = 12,
         maxOutputBytes: Int = defaultMaxOutputBytes
     ) async throws -> ProcessResult {
         try await withCheckedThrowingContinuation { continuation in
@@ -84,17 +107,7 @@ public enum SafeProcessRunner {
                     process.standardInput = devNull
                 }
 
-                var env = ProcessInfo.processInfo.environment
-                // Browser-launch guards: background refreshes must never open a browser window.
-                env["BROWSER"] = "/usr/bin/false"
-                env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
-                env["NO_COLOR"] = "1"
-                let home = env["HOME"] ?? fm.homeDirectoryForCurrentUser.path
-                let existingPath = env["PATH"] ?? "/usr/bin:/bin"
-                let extraPaths = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin"
-                if !existingPath.contains("/opt/homebrew/bin") {
-                    env["PATH"] = "\(extraPaths):\(existingPath)"
-                }
+                var env = launchEnvironment
                 for (k, v) in extraEnvironment {
                     env[k] = v
                 }
@@ -131,9 +144,11 @@ public enum SafeProcessRunner {
                 let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
                 timer.schedule(deadline: .now() + timeoutSeconds)
                 timer.setEventHandler {
+                    guard process.isRunning else { return }
                     buffers.markTimedOut()
-                    if process.isRunning {
-                        process.terminate()
+                    process.terminate()
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {
+                        if process.isRunning { kill(process.processIdentifier, SIGKILL) }
                     }
                 }
                 timer.resume()
@@ -144,11 +159,19 @@ public enum SafeProcessRunner {
                 stdoutPipe.fileHandleForReading.readabilityHandler = nil
                 stderrPipe.fileHandleForReading.readabilityHandler = nil
 
-                // Drain any remaining buffered bytes.
-                let tailOut = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                let tailErr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                buffers.appendStdout(tailOut)
-                buffers.appendStderr(tailErr)
+                // A CLI helper can inherit a pipe after its parent exits. Never wait for its EOF.
+                func drain(_ handle: FileHandle, append: (Data) -> Void) {
+                    let fd = handle.fileDescriptor
+                    guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { return }
+                    var bytes = [UInt8](repeating: 0, count: 8192)
+                    while true {
+                        let count = read(fd, &bytes, bytes.count)
+                        guard count > 0 else { break }
+                        append(Data(bytes.prefix(count)))
+                    }
+                }
+                drain(stdoutPipe.fileHandleForReading, append: buffers.appendStdout)
+                drain(stderrPipe.fileHandleForReading, append: buffers.appendStderr)
 
                 let snapshot = buffers.snapshot()
                 continuation.resume(returning: ProcessResult(

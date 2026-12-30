@@ -157,50 +157,52 @@ public struct SubscriptionCLIProviderClient: Sendable {
         }
     }
 
-    private var nativeCLIName: String {
-        switch kind {
-        case .codex: return "codex"
-        case .claudeCode: return "claude"
-        case .geminiCLI: return "gemini"
-        default: return kind.rawValue
-        }
-    }
-
     public func fetch() async -> ProviderSnapshot {
-        // 1. Prefer read-only `codexbar usage --provider <name> --json` if installed.
-        if let codexbarPath = SafeProcessRunner.resolveExecutable(name: "codexbar") {
+        let name = codexBarProviderArg
+        let key = "\(name.uppercased())_CLI_PATH"
+        let native = SafeProcessRunner.executable(name, envKey: key)
+        if let codexbar = SafeProcessRunner.executable("codexbar") {
+            // Supply resolved paths instead of letting each CodexBar invocation
+            // rediscover them through the user's interactive zsh startup files.
+            var environment = ["SHELL": "/bin/sh"]
+            if let native { environment[key] = native }
+            let arguments = ["usage", "--provider", name, "--json", "--no-color", "--no-credits"]
+            let start = ProcessInfo.processInfo.systemUptime
+            // A locally installed Codex may be signed out. Keep automatic discovery
+            // available in that case, sharing the original 12-second budget.
+            if kind == .codex, native != nil,
+               let result = try? await SafeProcessRunner.run(executablePath: codexbar,
+                   arguments: arguments + ["--source", "cli"], extraEnvironment: environment, timeoutSeconds: 12),
+               !result.timedOut, let snapshot = try? CodexBarCLIParser.parseUsageJSON(result.stdout, kind: kind),
+               snapshot.status == .ready {
+                return snapshot
+            }
             do {
-                let result = try await SafeProcessRunner.run(
-                    executablePath: codexbarPath,
-                    arguments: ["usage", "--provider", codexBarProviderArg, "--json", "--no-color"],
-                    timeoutSeconds: 25
-                )
-                if !result.timedOut, !result.stdout.isEmpty,
-                   let parsed = try? CodexBarCLIParser.parseUsageJSON(result.stdout, kind: kind)
-                {
-                    return parsed
+                let remaining = 12 - (ProcessInfo.processInfo.systemUptime - start)
+                guard remaining > 0.5 else {
+                    return ProviderSnapshot(id: "subscription-\(kind.rawValue)", kind: kind, displayName: kind.defaultDisplayName,
+                                            sourceLabel: "codexbar", status: .error(message: "CodexBar timed out after 12s."))
                 }
+                let result = try await SafeProcessRunner.run(executablePath: codexbar, arguments: arguments,
+                                                             extraEnvironment: environment, timeoutSeconds: remaining)
+                if result.timedOut {
+                    return ProviderSnapshot(id: "subscription-\(kind.rawValue)", kind: kind, displayName: kind.defaultDisplayName,
+                                            sourceLabel: "codexbar", status: .error(message: "CodexBar timed out after 12s."))
+                }
+                return try CodexBarCLIParser.parseUsageJSON(result.stdout, kind: kind)
             } catch {
-                // Fall through to local CLI presence check.
+                return ProviderSnapshot(id: "subscription-\(kind.rawValue)", kind: kind, displayName: kind.defaultDisplayName,
+                                        sourceLabel: "codexbar", status: .error(message: "Could not read \(kind.defaultDisplayName) usage from CodexBar."))
             }
         }
 
-        // 2. Fallback: purely passive local CLI installation check.
-        if let cliPath = SafeProcessRunner.resolveExecutable(name: nativeCLIName) {
-            let verResult = try? await SafeProcessRunner.run(
-                executablePath: cliPath,
-                arguments: ["--version"],
-                timeoutSeconds: 5
-            )
-            let version = verResult.flatMap {
-                String(data: $0.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+        if native != nil {
             return ProviderSnapshot(
                 id: "subscription-\(kind.rawValue)",
                 kind: kind,
                 displayName: kind.defaultDisplayName,
-                badgeText: version?.isEmpty == false ? version : "CLI",
-                sourceLabel: nativeCLIName,
+                badgeText: "CLI",
+                sourceLabel: name,
                 status: .unavailable(
                     reason: "CLI installed. Install codexbar CLI for read-only quota metrics.",
                     actionHint: "brew install steipete/tap/codexbar"
@@ -212,7 +214,7 @@ public struct SubscriptionCLIProviderClient: Sendable {
             id: "subscription-\(kind.rawValue)",
             kind: kind,
             displayName: kind.defaultDisplayName,
-            sourceLabel: nativeCLIName,
+            sourceLabel: name,
             status: .unavailable(
                 reason: "\(kind.defaultDisplayName) CLI not detected on this Mac.",
                 actionHint: nil

@@ -363,9 +363,23 @@ public enum AntigravityUsageParser {
     }
 }
 
-/// Strictly compliant Antigravity (`agy`) provider client.
-/// Uses ONLY the official unmodified `agy usage --json` CLI command or an opt-in passive `statusLine` snapshot file.
-/// Never performs Google OAuth, never reads cookies/tokens, never probes local RPC ports, never calls Google internal HTTP APIs.
+private actor AgyVersionCache {
+    static let shared = AgyVersionCache()
+    private var cached: (url: URL, modified: Date, version: String)?
+
+    func version(at path: String) async throws -> String {
+        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        let modified = try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        if let cached, url == cached.url, modified == cached.modified { return cached.version }
+        let result = try await SafeProcessRunner.run(executablePath: path, arguments: ["--version"], timeoutSeconds: 3)
+        let version = String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !result.timedOut, result.exitCode == 0, !version.isEmpty else { throw CocoaError(.executableLoad) }
+        if let modified { cached = (url, modified, version) }
+        return version
+    }
+}
+
+/// Only the official `agy usage --json` CLI or a passive statusLine snapshot.
 public struct AntigravityProviderClient: Sendable {
     public let sourceMode: AntigravitySourceMode
     public let customCLIPath: String?
@@ -401,11 +415,7 @@ public struct AntigravityProviderClient: Sendable {
     }
 
     private func fetchFromCLI() async -> ProviderSnapshot {
-        guard let agyPath = SafeProcessRunner.resolveExecutable(
-            name: "agy",
-            explicitPath: customCLIPath,
-            envPathKey: "ANTIGRAVITY_CLI_PATH"
-        ) else {
+        guard let agyPath = SafeProcessRunner.executable("agy", override: customCLIPath, envKey: "ANTIGRAVITY_CLI_PATH") else {
             return ProviderSnapshot(
                 id: "subscription-antigravity",
                 kind: .antigravity,
@@ -421,13 +431,8 @@ public struct AntigravityProviderClient: Sendable {
 
         // Verify version >= 1.5.22 before calling `agy usage --json`.
         do {
-            let verResult = try await SafeProcessRunner.run(
-                executablePath: agyPath,
-                arguments: ["--version"],
-                timeoutSeconds: 10
-            )
-            let verText = String(data: verResult.stdout, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !verText.isEmpty && !AntigravityVersion.isSupported(verText) {
+            let verText = try await AgyVersionCache.shared.version(at: agyPath)
+            if !AntigravityVersion.isSupported(verText) {
                 return ProviderSnapshot(
                     id: "subscription-antigravity",
                     kind: .antigravity,
@@ -444,7 +449,7 @@ public struct AntigravityProviderClient: Sendable {
             let usageResult = try await SafeProcessRunner.run(
                 executablePath: agyPath,
                 arguments: ["usage", "--json"],
-                timeoutSeconds: 30
+                timeoutSeconds: 12
             )
 
             if usageResult.timedOut {
@@ -452,9 +457,9 @@ public struct AntigravityProviderClient: Sendable {
                     id: "subscription-antigravity",
                     kind: .antigravity,
                     displayName: "Antigravity",
-                    badgeText: verText.isEmpty ? "agy CLI" : "agy \(verText)",
+                    badgeText: "agy \(verText)",
                     sourceLabel: "agy usage --json",
-                    status: .error(message: "agy usage timed out after 30s.")
+                    status: .error(message: "agy usage timed out after 12s.")
                 )
             }
 
@@ -467,7 +472,7 @@ public struct AntigravityProviderClient: Sendable {
                         id: "subscription-antigravity",
                         kind: .antigravity,
                         displayName: "Antigravity",
-                        badgeText: verText.isEmpty ? "agy CLI" : "agy \(verText)",
+                        badgeText: "agy \(verText)",
                         sourceLabel: "agy usage --json",
                         status: .unavailable(
                             reason: "Not signed in to agy CLI. Sign in via Terminal, then refresh.",
@@ -480,7 +485,7 @@ public struct AntigravityProviderClient: Sendable {
                         id: "subscription-antigravity",
                         kind: .antigravity,
                         displayName: "Antigravity",
-                        badgeText: verText.isEmpty ? "agy CLI" : "agy \(verText)",
+                        badgeText: "agy \(verText)",
                         sourceLabel: "agy usage --json",
                         status: .unavailable(
                             reason: "agy usage is unavailable with Gemini API-key auth.",
@@ -492,7 +497,7 @@ public struct AntigravityProviderClient: Sendable {
                     id: "subscription-antigravity",
                     kind: .antigravity,
                     displayName: "Antigravity",
-                    badgeText: verText.isEmpty ? "agy CLI" : "agy \(verText)",
+                    badgeText: "agy \(verText)",
                     sourceLabel: "agy usage --json",
                     status: .error(message: "agy usage exited with status \(usageResult.exitCode).")
                 )

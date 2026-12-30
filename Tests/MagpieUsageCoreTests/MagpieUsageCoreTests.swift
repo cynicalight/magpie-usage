@@ -5,6 +5,16 @@ import XCTest
 final class MagpieUsageCoreTests: XCTestCase {
     // MARK: - Antigravity (`agy usage --json`) Tests
 
+    @MainActor
+    func testRunnerBoundsIgnoringTerminationAndCapturesOutput() async throws {
+        let result = try await SafeProcessRunner.run(
+            executablePath: "/bin/sh", arguments: ["-c", "trap '' TERM; printf 'abcdef'; exec /bin/sleep 3"],
+            timeoutSeconds: 0.25, maxOutputBytes: 4)
+        XCTAssertTrue(result.timedOut)
+        XCTAssertNotEqual(result.exitCode, 0)
+        XCTAssertEqual(result.stdout, Data("abcd".utf8))
+    }
+
     func testParseAntigravityCLIReportSnakeCase() throws {
         let json = """
         {
@@ -509,6 +519,23 @@ final class MagpieUsageCoreTests: XCTestCase {
         XCTAssertEqual(series.map(\.isOverPace), [false, true, false])
         XCTAssertEqual(series.last?.points.first?.elapsedPercent, 0)
         XCTAssertEqual(series.last?.points.last?.elapsedPercent ?? 0, 100 / 18000.0, accuracy: 0.0001)
+    }
+
+    func testFirstReadingIncludesCycleOriginAndSignedPace() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = UsageHistoryStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        for (remaining, difference) in [(0.62, 12), (0.42, -8)] {
+            let window = QuotaWindow(id: "period", title: "5h", remainingFraction: remaining,
+                                     resetAt: now.addingTimeInterval(9000), windowDurationSeconds: 18000)
+            let snapshot = ProviderSnapshot(id: "sub", kind: .codex, displayName: "Codex", status: .ready, windows: [window])
+            let series = try XCTUnwrap(store.queryPacingSeries(snapshots: [snapshot], now: now).first)
+            XCTAssertEqual(series.points.map(\.elapsedPercent), [0, 50])
+            XCTAssertEqual(series.points.first?.usedPercent, 0)
+            XCTAssertEqual(try XCTUnwrap(series.points.last).usedPercent, 50 - Double(difference), accuracy: 0.001)
+            XCTAssertEqual(series.deltaPercent(.remaining), difference)
+            XCTAssertEqual(series.deltaPercent(.used), -difference)
+            XCTAssertEqual(series.isOverPace, difference < 0)
+        }
     }
 
     func testPacingCurveSeriesCalculation() throws {

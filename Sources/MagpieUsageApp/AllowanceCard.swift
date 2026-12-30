@@ -8,7 +8,7 @@ struct AllowanceCard: View {
     let balanceOnly: Bool
     @State private var hovering = false
     @State private var inspecting = false
-    private var busy: Bool { model.refreshingIDs.contains(snapshot.id) || model.isRefreshing }
+    private var busy: Bool { model.refreshingIDs.contains(snapshot.id) }
     private var mode: PercentageDisplayMode { model.config.percentageMode }
     private var minimal: Bool { model.config.panelCompact == true }
     private var windows: [QuotaWindow] { snapshot.windows }
@@ -102,8 +102,8 @@ struct AllowanceCard: View {
             }
         }
         if let first = series.first {
-            Button { inspecting.toggle() } label: { CycleSpark(series: first).contentShape(Rectangle()) }
-                .buttonStyle(.plain).help("\(first.label): remaining this cycle against an even burn. Click to compare usage.")
+            Button { inspecting.toggle() } label: { CycleSpark(series: first, mode: mode).contentShape(Rectangle()) }
+                .buttonStyle(.plain).help("\(first.label): \(mode == .remaining ? "remaining" : "used") vs. even pace. The first segment starts at the cycle boundary. Click to compare usage.")
                 .accessibilityLabel("Inspect pacing for \(snapshot.displayName)")
                 .popover(isPresented: $inspecting) { UsageCurveChartView(pacingSeries: series).frame(width: 400) }
         }
@@ -193,41 +193,45 @@ private extension QuotaWindow {
     }
 }
 
-/// quotaSpark / sparkGap plot *remaining*, unlike the expanded used-percentage chart.
 private struct CycleSpark: View {
     let series: PacingSeries
+    let mode: PercentageDisplayMode
 
     var body: some View {
-        Canvas { context, size in
-            let w = size.width, h = size.height
-            var diagonal = Path()
-            diagonal.move(to: .zero)
-            diagonal.addLine(to: CGPoint(x: w, y: h))
-            // The history store inserts a synthetic origin for the expanded chart, not a reading.
-            let readings = series.points.drop { $0.elapsedPercent == 0 && $0.usedPercent == 0 }
-            if let first = readings.first, let last = readings.last {
+        let color = series.isOverPace ? MagpieTheme.amber : MagpieTheme.green
+        let delta = series.deltaPercent(mode)
+        HStack(spacing: 10) {
+            Canvas { context, size in
+                let w = size.width - 8, h = size.height - 8
+                func point(_ elapsed: Double, _ used: Double) -> CGPoint {
+                    CGPoint(x: 4 + w * elapsed / 100, y: 4 + h * (mode == .remaining ? used : 100 - used) / 100)
+                }
+                let start = point(0, 0), end = point(100, 100)
+                var baseline = Path()
+                baseline.move(to: start)
+                baseline.addLine(to: end)
+                context.stroke(baseline, with: .color(MagpieTheme.fg2.opacity(0.72)),
+                               style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+
                 var line = Path()
-                line.move(to: CGPoint(x: w * first.elapsedPercent / 100, y: h * first.usedPercent / 100))
-                for point in readings.dropFirst() {
-                    line.addLine(to: CGPoint(x: w * point.elapsedPercent / 100, y: h * point.usedPercent / 100))
+                line.move(to: start)
+                for sample in series.points {
+                    line.addLine(to: point(sample.elapsedPercent, sample.usedPercent))
                 }
-                if readings.count == 1 {
-                    line.addLine(to: CGPoint(x: w * first.elapsedPercent / 100 + 0.01, y: h * first.usedPercent / 100))
-                }
-                var gap = line
-                for p in [last, first] { gap.addLine(to: CGPoint(x: w * p.elapsedPercent / 100, y: h * p.elapsedPercent / 100)) }
-                gap.closeSubpath()
-                for above in [true, false] {
-                    var clip = diagonal
-                    clip.addLine(to: above ? CGPoint(x: w, y: 0) : CGPoint(x: 0, y: h))
-                    clip.closeSubpath()
-                    var layer = context
-                    layer.clip(to: clip)
-                    layer.fill(gap, with: .color(above ? MagpieTheme.green.opacity(0.16) : MagpieTheme.amber.opacity(0.22)))
-                }
-                context.stroke(line, with: .color(MagpieTheme.c1), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-            }
-            context.stroke(diagonal, with: .color(MagpieTheme.c1.opacity(0.45)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-        }.frame(height: 30)
+                let tip = point(series.currentElapsedPercent, series.currentUsedPercent)
+                var area = line
+                area.addLine(to: CGPoint(x: tip.x, y: h + 4))
+                area.addLine(to: CGPoint(x: start.x, y: h + 4))
+                area.closeSubpath()
+                context.fill(area, with: .linearGradient(Gradient(colors: [color.opacity(0.32), color.opacity(0.035)]),
+                                                          startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+                context.stroke(line, with: .color(color), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                let dot = Path(ellipseIn: CGRect(x: tip.x - 3, y: tip.y - 3, width: 6, height: 6))
+                context.stroke(dot, with: .color(MagpieTheme.settingsCard), lineWidth: 2)
+                context.fill(dot, with: .color(color))
+            }.frame(height: 38)
+            Text(String(format: "%+d%%", delta)).font(.system(size: 12, weight: .semibold))
+                .monospacedDigit().foregroundStyle(color).fixedSize()
+        }
     }
 }
