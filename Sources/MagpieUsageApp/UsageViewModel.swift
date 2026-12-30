@@ -10,15 +10,19 @@ enum PanelFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+struct StatusBarDisplayState: Equatable {
+    /// Progress fraction [0, 1] drawn on the menu bar ring gauge (nil when no active reading yet).
+    let ringFraction: Double?
+    let severity: QuotaSeverity
+    let label: String?
+}
+
 @MainActor
 @Observable
 final class UsageViewModel {
     var config: AppConfig
     var snapshots: [ProviderSnapshot] = []
-    var historySeries: [HistorySeries] = []
-    var selectedHistoryRange: HistoryTimeRange = .hours24 {
-        didSet { reloadHistory() }
-    }
+    var pacingSeries: [PacingSeries] = []
     var isRefreshing: Bool = false
     var refreshingIDs: Set<String> = []
     var lastRefreshAt: Date?
@@ -30,7 +34,7 @@ final class UsageViewModel {
     let historyStore: UsageHistoryStore
     private let apiClient = APIBalanceClient()
     private var autoRefreshTask: Task<Void, Never>?
-    var onStatusBarUpdate: (@MainActor (String?) -> Void)?
+    var onStatusBarUpdate: (@MainActor (StatusBarDisplayState) -> Void)?
 
     init(
         configStore: ConfigStore = ConfigStore(),
@@ -40,7 +44,7 @@ final class UsageViewModel {
         self.historyStore = historyStore
         self.config = configStore.load()
         seedPlaceholders()
-        reloadHistory()
+        rebuildPacingSeries()
         scheduleAutoRefresh()
     }
 
@@ -75,21 +79,28 @@ final class UsageViewModel {
             .sorted { $0.currency < $1.currency }
     }
 
-    var menuBarLabel: String? {
-        guard config.showMenuBarPercentage else { return nil }
+    var statusBarState: StatusBarDisplayState {
+        let primaryRemaining: Double?
         if let agy = snapshots.first(where: { $0.kind == .antigravity }),
            let frac = agy.lowestRemainingFraction
         {
-            let shown = config.percentageMode == .remaining ? frac : (1.0 - frac)
-            return UsageFormatters.formatPercentage(shown)
+            primaryRemaining = frac
+        } else {
+            primaryRemaining = snapshots
+                .first(where: { $0.kind.category == .subscription && $0.lowestRemainingFraction != nil })?
+                .lowestRemainingFraction
         }
-        if let anySub = snapshots.first(where: { $0.kind.category == .subscription && $0.lowestRemainingFraction != nil }),
-           let frac = anySub.lowestRemainingFraction
-        {
-            let shown = config.percentageMode == .remaining ? frac : (1.0 - frac)
-            return UsageFormatters.formatPercentage(shown)
+
+        guard let rem = primaryRemaining else {
+            return StatusBarDisplayState(ringFraction: nil, severity: .unknown, label: nil)
         }
-        return nil
+        let shown = config.percentageMode == .remaining ? rem : (1.0 - rem)
+        let label = config.showMenuBarPercentage ? UsageFormatters.formatPercentage(shown) : nil
+        return StatusBarDisplayState(
+            ringFraction: shown,
+            severity: QuotaSeverity.from(remainingFraction: rem),
+            label: label
+        )
     }
 
     func togglePercentageMode() {
@@ -101,7 +112,8 @@ final class UsageViewModel {
         try? configStore.save(config)
         scheduleAutoRefresh()
         syncSnapshotsWithConfig()
-        onStatusBarUpdate?(menuBarLabel)
+        rebuildPacingSeries()
+        onStatusBarUpdate?(statusBarState)
     }
 
     func toggleCollapse(_ id: String) {
@@ -112,8 +124,8 @@ final class UsageViewModel {
         }
     }
 
-    func reloadHistory() {
-        historySeries = historyStore.querySeries(range: selectedHistoryRange, percentageOnly: true)
+    func rebuildPacingSeries() {
+        pacingSeries = historyStore.queryPacingSeries(snapshots: snapshots)
     }
 
     func refreshAll() {
@@ -170,9 +182,9 @@ final class UsageViewModel {
             self.snapshots = ordered
             self.lastRefreshAt = Date()
             _ = try? self.historyStore.record(snapshots: ordered)
-            self.reloadHistory()
+            self.rebuildPacingSeries()
             self.isRefreshing = false
-            self.onStatusBarUpdate?(self.menuBarLabel)
+            self.onStatusBarUpdate?(self.statusBarState)
         }
     }
 
@@ -203,11 +215,11 @@ final class UsageViewModel {
             if let updated, let idx = self.snapshots.firstIndex(where: { $0.id == id }) {
                 self.snapshots[idx] = updated
                 _ = try? self.historyStore.record(snapshots: [updated])
-                self.reloadHistory()
+                self.rebuildPacingSeries()
             }
             self.refreshingIDs.remove(id)
             self.lastRefreshAt = Date()
-            self.onStatusBarUpdate?(self.menuBarLabel)
+            self.onStatusBarUpdate?(self.statusBarState)
         }
     }
 

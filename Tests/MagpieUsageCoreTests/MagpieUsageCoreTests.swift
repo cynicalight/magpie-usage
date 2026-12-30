@@ -133,8 +133,10 @@ final class MagpieUsageCoreTests: XCTestCase {
         """
         let parsed = try AntigravityUsageParser.parseStatusLineSnapshot(Data(json.utf8))
         XCTAssertEqual(parsed.windows.count, 2)
-        XCTAssertEqual(parsed.windows[0].title, "Claude / GPT")
-        XCTAssertEqual(parsed.windows[1].title, "Gemini")
+        XCTAssertEqual(parsed.windows[0].title, "Claude / GPT · 7d")
+        XCTAssertEqual(parsed.windows[0].shortLabel, "AGY Claude 7d")
+        XCTAssertEqual(parsed.windows[1].title, "Gemini · 5h")
+        XCTAssertEqual(parsed.windows[1].shortLabel, "AGY Gemini 5h")
         XCTAssertEqual(parsed.windows[1].remainingFraction ?? -1, 0.64, accuracy: 0.0001)
     }
 
@@ -401,5 +403,104 @@ final class MagpieUsageCoreTests: XCTestCase {
 
         // Expired 45-day sample must have been pruned.
         XCTAssertEqual(store.loadAll().count, 2)
+    }
+
+    func testAntigravityMultiGroupNamingDeduplication() throws {
+        let json = """
+        {
+          "status": "SUCCESS",
+          "command": {
+            "name": "usage",
+            "data": {
+              "groups": [
+                {
+                  "display_name": "Gemini",
+                  "buckets": [
+                    { "bucket_id": "gemini-5h", "display_name": "Five Hour Limit Remaining", "remaining_fraction": 0.86, "reset_time": "2026-12-30T19:00:00Z" },
+                    { "bucket_id": "gemini-weekly", "display_name": "Weekly Limit Remaining", "remaining_fraction": 0.80, "reset_time": "2027-01-05T00:00:00Z" }
+                  ]
+                },
+                {
+                  "display_name": "Claude / GPT",
+                  "buckets": [
+                    { "bucket_id": "3p-5h", "display_name": "Five Hour Limit Remaining", "remaining_fraction": 1.0, "reset_time": "2026-12-30T19:00:00Z" },
+                    { "bucket_id": "3p-weekly", "display_name": "Weekly Limit Remaining", "remaining_fraction": 1.0, "reset_time": "2027-01-05T00:00:00Z" }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+        """
+
+        let windows = try AntigravityUsageParser.parseCLIUsageJSON(Data(json.utf8))
+        XCTAssertEqual(windows.count, 4)
+
+        let shortLabels = windows.compactMap(\.shortLabel)
+        XCTAssertEqual(shortLabels, ["AGY Gemini 5h", "AGY Gemini 7d", "AGY Claude 5h", "AGY Claude 7d"])
+        XCTAssertEqual(Set(shortLabels).count, 4)
+        XCTAssertEqual(Set(windows.map(\.title)).count, 4)
+    }
+
+    func testPacingCurveSeriesCalculation() throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("magpie-pacing-test-\(UUID().uuidString)")
+        let fileURL = tmpDir.appendingPathComponent("snapshots.jsonl")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let store = UsageHistoryStore(fileURL: fileURL)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        // 5-hour window that started 2.5h ago and resets 2.5h from now -> 50% elapsed.
+        let resetAt = now.addingTimeInterval(2.5 * 3600)
+
+        let midSnap = ProviderSnapshot(
+            id: "subscription-antigravity",
+            kind: .antigravity,
+            displayName: "Antigravity",
+            status: .ready,
+            windows: [
+                QuotaWindow(
+                    id: "gemini-5h",
+                    title: "Gemini · 5h",
+                    shortLabel: "AGY Gemini 5h",
+                    remainingFraction: 0.70, // 30% used at 25% elapsed
+                    resetAt: resetAt,
+                    windowDurationSeconds: 5 * 3600
+                )
+            ],
+            updatedAt: now.addingTimeInterval(-1.25 * 3600)
+        )
+        try store.record(snapshots: [midSnap], at: now.addingTimeInterval(-1.25 * 3600))
+
+        let liveSnap = ProviderSnapshot(
+            id: "subscription-antigravity",
+            kind: .antigravity,
+            displayName: "Antigravity",
+            status: .ready,
+            windows: [
+                QuotaWindow(
+                    id: "gemini-5h",
+                    title: "Gemini · 5h",
+                    shortLabel: "AGY Gemini 5h",
+                    remainingFraction: 0.30, // 70% used at 50% elapsed -> 1.4x over pace!
+                    resetAt: resetAt,
+                    windowDurationSeconds: 5 * 3600
+                )
+            ],
+            updatedAt: now
+        )
+
+        let series = store.queryPacingSeries(snapshots: [liveSnap], now: now)
+        XCTAssertEqual(series.count, 1)
+        XCTAssertEqual(series[0].label, "AGY Gemini 5h")
+        XCTAssertEqual(series[0].currentElapsedPercent, 50.0, accuracy: 0.1)
+        XCTAssertEqual(series[0].currentUsedPercent, 70.0, accuracy: 0.1)
+        XCTAssertTrue(series[0].isOverPace)
+        XCTAssertEqual(series[0].paceRatio ?? 0, 1.4, accuracy: 0.05)
+        // Points: (0,0) -> (25, 30) -> (50, 70)
+        XCTAssertEqual(series[0].points.count, 3)
+        XCTAssertEqual(series[0].points[0].elapsedPercent, 0.0, accuracy: 0.01)
+        XCTAssertEqual(series[0].points[1].elapsedPercent, 25.0, accuracy: 0.5)
+        XCTAssertEqual(series[0].points[2].usedPercent, 70.0, accuracy: 0.5)
     }
 }

@@ -2,7 +2,7 @@ import AppKit
 import MagpieUsageCore
 import SwiftUI
 
-/// Design tokens 1:1 matching `yetone/magpie`'s `app.css` frosted tray panel and chart palette.
+/// Design tokens matching `yetone/magpie`'s frosted tray panel & settings window (`app.css`).
 enum MagpieTheme {
     private static func dynamic(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1.0, darkAlpha: CGFloat = 1.0) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -16,43 +16,55 @@ enum MagpieTheme {
         })
     }
 
-    // Surface tokens (body.panel)
-    static let panelBg     = dynamic(light: 0xF2F2F5, dark: 0x1B1C20, lightAlpha: 0.78, darkAlpha: 0.82)
-    static let card        = dynamic(light: 0xFFFFFF, dark: 0x25262C)
-    static let cardHover   = dynamic(light: 0xFAFAFC, dark: 0x2A2B32)
-    static let cardSub     = dynamic(light: 0xF8F8FA, dark: 0x212227)
-    static let popBg       = dynamic(light: 0xFFFFFF, dark: 0x26262B, lightAlpha: 0.96, darkAlpha: 0.96)
-    static let pill        = dynamic(light: 0xF1F1F4, dark: 0x2E2F36)
-    static let pillHover   = dynamic(light: 0xE9E9EE, dark: 0x383942)
-    static let segTrack    = dynamic(light: 0xE6E6EB, dark: 0xFFFFFF, lightAlpha: 1.0, darkAlpha: 0.05)
-    static let segThumb    = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 1.0, darkAlpha: 0.15)
-    static let line        = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.07)
-    static let lineSoft    = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.05, darkAlpha: 0.05)
+    // True frosted-glass tray panel surfaces (never opaque — lets NSVisualEffectView shine through!)
+    static let panelTint     = dynamic(light: 0xFFFFFF, dark: 0x1B1C20, lightAlpha: 0.14, darkAlpha: 0.24)
+    static let panelRim      = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.14)
+    static let card          = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.56, darkAlpha: 0.08)
+    static let cardHover     = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.72, darkAlpha: 0.12)
+    static let cardSub       = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.42, darkAlpha: 0.05)
+    static let cardBorder    = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.11)
+
+    // Solid opaque tooltip surface (zero bleed-through over chart/legend)
+    static let tooltipSolid  = dynamic(light: 0xFFFFFF, dark: 0x26262C, lightAlpha: 1.0, darkAlpha: 1.0)
+    static let tooltipBorder = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.12, darkAlpha: 0.16)
+
+    // Settings window surfaces (sidebar frosted + quiet content pane)
+    static let settingsCanvas = dynamic(light: 0xF4F4F6, dark: 0x1A1A1E)
+    static let settingsCard   = dynamic(light: 0xFFFFFF, dark: 0x232327)
+    static let sidebarActive  = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.12)
+    static let sidebarHover   = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.045, darkAlpha: 0.06)
+
+    static let pill          = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.09)
+    static let pillHover     = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.14)
+    static let segTrack      = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.07)
+    static let segThumb      = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.86, darkAlpha: 0.18)
+    static let line          = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
+    static let lineSoft      = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.06)
 
     // Ink tokens
-    static let fg          = dynamic(light: 0x1C1C21, dark: 0xEDEDF1)
-    static let fg2         = dynamic(light: 0x4B4B53, dark: 0xB9B9C1)
-    static let muted       = dynamic(light: 0x63636B, dark: 0x9C9CA6)
-    static let faint       = dynamic(light: 0x6E6E76, dark: 0x90909A)
+    static let fg            = dynamic(light: 0x1C1C21, dark: 0xEDEDF1)
+    static let fg2           = dynamic(light: 0x4B4B53, dark: 0xB9B9C1)
+    static let muted         = dynamic(light: 0x5E5E66, dark: 0x9C9CA6)
+    static let faint         = dynamic(light: 0x6E6E76, dark: 0x90909A)
 
     // Semantic tokens
-    static let accent      = dynamic(light: 0x4F46E5, dark: 0xA5B4FC)
-    static let accentSoft  = dynamic(light: 0xEEEDFD, dark: 0x2B2C47)
-    static let green       = dynamic(light: 0x189A58, dark: 0x6FD99B)
-    static let greenSoft   = dynamic(light: 0xE4F6EC, dark: 0x1E3A2B)
-    static let amber       = dynamic(light: 0xB45309, dark: 0xF2B544)
-    static let amberSoft   = dynamic(light: 0xFBF0DF, dark: 0x3F3220)
-    static let red         = dynamic(light: 0xC13232, dark: 0xF28B82)
-    static let redSoft     = dynamic(light: 0xFBE9E9, dark: 0x45272A)
+    static let accent        = dynamic(light: 0x4F46E5, dark: 0xA5B4FC)
+    static let accentSoft    = dynamic(light: 0x4F46E5, dark: 0xA5B4FC, lightAlpha: 0.12, darkAlpha: 0.18)
+    static let green         = dynamic(light: 0x189A58, dark: 0x6FD99B)
+    static let greenSoft     = dynamic(light: 0x189A58, dark: 0x6FD99B, lightAlpha: 0.14, darkAlpha: 0.18)
+    static let amber         = dynamic(light: 0xB45309, dark: 0xF2B544)
+    static let amberSoft     = dynamic(light: 0xB45309, dark: 0xF2B544, lightAlpha: 0.14, darkAlpha: 0.18)
+    static let red           = dynamic(light: 0xC13232, dark: 0xF28B82)
+    static let redSoft       = dynamic(light: 0xC13232, dark: 0xF28B82, lightAlpha: 0.14, darkAlpha: 0.18)
 
-    // Chart categorical series palette (--c1 .. --c7 from app.css)
-    static let c1          = dynamic(light: 0x2563EB, dark: 0x60A5FA)
-    static let c2          = dynamic(light: 0xD97706, dark: 0xFBBF24)
-    static let c3          = dynamic(light: 0x059669, dark: 0x34D399)
-    static let c4          = dynamic(light: 0xDB2777, dark: 0xF472B6)
-    static let c5          = dynamic(light: 0x0891B2, dark: 0x22D3EE)
-    static let c6          = dynamic(light: 0x7C3AED, dark: 0xA78BFA)
-    static let c7          = dynamic(light: 0x64748B, dark: 0x94A3B8)
+    // Chart categorical palette (--c1 .. --c7 from app.css)
+    static let c1            = dynamic(light: 0x2563EB, dark: 0x60A5FA)
+    static let c2            = dynamic(light: 0xD97706, dark: 0xFBBF24)
+    static let c3            = dynamic(light: 0x059669, dark: 0x34D399)
+    static let c4            = dynamic(light: 0xDB2777, dark: 0xF472B6)
+    static let c5            = dynamic(light: 0x0891B2, dark: 0x22D3EE)
+    static let c6            = dynamic(light: 0x7C3AED, dark: 0xA78BFA)
+    static let c7            = dynamic(light: 0x64748B, dark: 0x94A3B8)
 
     static func barColor(for severity: QuotaSeverity) -> Color {
         switch severity {
@@ -79,8 +91,8 @@ enum MagpieTheme {
     }
 }
 
-/// Native macOS frosted backdrop (`NSVisualEffectView`) matching Magpie's tray panel glass.
-struct FrostedPanelBackground: NSViewRepresentable {
+/// Native macOS frosted glass view (`NSVisualEffectView` with `blendingMode = .behindWindow`).
+struct FrostedGlassView: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .popover
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
 
@@ -95,5 +107,6 @@ struct FrostedPanelBackground: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
         nsView.material = material
         nsView.blendingMode = blendingMode
+        nsView.state = .active
     }
 }

@@ -91,31 +91,59 @@ public enum AntigravityUsageParser {
         }
 
         var windows: [QuotaWindow] = []
+        var usedTitles: Set<String> = []
+        var usedShortLabels: Set<String> = []
+
         for (groupIdx, group) in groups.enumerated() {
-            let groupTitle = nonEmpty(group.displayName ?? group.name) ?? "Group \(groupIdx + 1)"
+            let rawGroup = nonEmpty(group.displayName ?? group.name) ?? "Group \(groupIdx + 1)"
             let buckets = group.buckets ?? []
             for bucket in buckets {
                 let bucketId = nonEmpty(bucket.bucketId ?? bucket.id) ?? "\(groupIdx)-\(windows.count)"
-                let bucketTitle = nonEmpty(bucket.displayName ?? bucket.name) ?? groupTitle
+                let rawBucket = nonEmpty(bucket.displayName ?? bucket.name) ?? rawGroup
                 let fraction = bucket.remainingFraction ?? bucket.remaining?.remainingFraction
                 let resetAt = UsageFormatters.parseResetISO8601(bucket.resetTime)
                 let disabled = bucket.disabled ?? false
 
-                // If the group has a distinct name from the bucket, show group as subtitle.
-                let subtitle: String?
-                if bucketTitle.caseInsensitiveCompare(groupTitle) != .orderedSame {
-                    subtitle = groupTitle
+                let family = shortFamilyName(rawGroup: rawGroup, bucketId: bucketId)
+                let periodTag = shortPeriodTag(windowHint: bucket.window, bucketId: bucketId, title: rawBucket)
+                let duration = QuotaWindow.inferDurationSeconds(windowHint: bucket.window, id: bucketId, title: rawBucket)
+
+                var cardTitle: String
+                var subtitle: String?
+                if let periodTag {
+                    cardTitle = "\(family) · \(periodTag)"
+                    subtitle = rawBucket.caseInsensitiveCompare(cardTitle) == .orderedSame ? nil : rawGroup
+                } else if rawBucket.caseInsensitiveCompare(rawGroup) != .orderedSame {
+                    cardTitle = rawBucket
+                    subtitle = rawGroup
                 } else {
+                    cardTitle = rawBucket
                     subtitle = nonEmpty(bucket.window ?? group.description)
                 }
 
+                // Guarantee unique card title even if multiple buckets share generic names.
+                if usedTitles.contains(cardTitle.lowercased()) {
+                    cardTitle = "\(cardTitle) (\(bucketId))"
+                }
+                usedTitles.insert(cardTitle.lowercased())
+
+                let chartFamily = family.replacingOccurrences(of: "Claude / GPT", with: "Claude")
+                    .replacingOccurrences(of: "Claude/GPT", with: "Claude")
+                var shortLabel = periodTag != nil ? "AGY \(chartFamily) \(periodTag!)" : "AGY \(chartFamily)"
+                if usedShortLabels.contains(shortLabel.lowercased()) {
+                    shortLabel = "AGY \(bucketId)"
+                }
+                usedShortLabels.insert(shortLabel.lowercased())
+
                 windows.append(QuotaWindow(
                     id: bucketId,
-                    title: bucketTitle,
+                    title: cardTitle,
                     subtitle: subtitle,
+                    shortLabel: shortLabel,
                     remainingFraction: disabled ? nil : fraction,
                     resetAt: resetAt,
                     resetDescription: nonEmpty(bucket.description),
+                    windowDurationSeconds: duration,
                     disabled: disabled
                 ))
             }
@@ -152,7 +180,13 @@ public enum AntigravityUsageParser {
 
         var windows: [QuotaWindow] = []
         for (id, bucket) in snapshot.quota.sorted(by: { $0.key < $1.key }) {
-            let groupTitle = statusLineGroupName(for: id)
+            let family = statusLineGroupName(for: id)
+            let periodTag = shortPeriodTag(windowHint: nil, bucketId: id, title: id)
+            let duration = QuotaWindow.inferDurationSeconds(windowHint: nil, id: id, title: id)
+            let cardTitle = periodTag != nil ? "\(family) · \(periodTag!)" : family
+            let chartFamily = family.replacingOccurrences(of: "Claude / GPT", with: "Claude")
+            let shortLabel = periodTag != nil ? "AGY \(chartFamily) \(periodTag!)" : "AGY \(chartFamily)"
+
             let resetDate: Date?
             if let r = bucket.reset, r.timeIntervalSince1970 > 86_400 {
                 resetDate = r
@@ -162,17 +196,21 @@ public enum AntigravityUsageParser {
             if let fraction = bucket.fraction, fraction.isFinite {
                 windows.append(QuotaWindow(
                     id: id,
-                    title: groupTitle,
-                    subtitle: id != groupTitle ? id : nil,
+                    title: cardTitle,
+                    subtitle: id,
+                    shortLabel: shortLabel,
                     remainingFraction: fraction,
-                    resetAt: resetDate
+                    resetAt: resetDate,
+                    windowDurationSeconds: duration
                 ))
             } else if let amount = bucket.amount, amount.isFinite {
                 windows.append(QuotaWindow(
                     id: id,
-                    title: groupTitle,
+                    title: cardTitle,
+                    shortLabel: shortLabel,
                     remainingFraction: nil,
                     resetAt: resetDate,
+                    windowDurationSeconds: duration,
                     detailText: String(format: "%.0f left", amount)
                 ))
             }
@@ -182,6 +220,41 @@ public enum AntigravityUsageParser {
             throw AntigravityParseError.noKnownQuota
         }
         return (windows, snapshot.capturedAt)
+    }
+
+    private static func shortFamilyName(rawGroup: String, bucketId: String?) -> String {
+        if let id = bucketId?.lowercased() {
+            if id.hasPrefix("gemini") { return "Gemini" }
+            if id.hasPrefix("3p") || id.contains("claude") || id.contains("third-party") || id.contains("third_party") {
+                return "Claude / GPT"
+            }
+        }
+        let lower = rawGroup.lowercased()
+        if lower.contains("gemini") { return "Gemini" }
+        if lower.contains("claude") || lower.contains("3p") || lower.contains("third") || lower.contains("gpt") {
+            return "Claude / GPT"
+        }
+        return rawGroup
+    }
+
+    private static func shortPeriodTag(windowHint: String?, bucketId: String, title: String) -> String? {
+        let combined = [windowHint ?? "", bucketId, title]
+            .joined(separator: " ")
+            .lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+        if combined.contains("5h") || combined.contains("5-hour") || combined.contains("five hour") || combined.contains("five-hour") || combined.contains("session") {
+            return "5h"
+        }
+        if combined.contains("7d") || combined.contains("weekly") || combined.contains("week") {
+            return "7d"
+        }
+        if combined.contains("24h") || combined.contains("daily") {
+            return "24h"
+        }
+        if combined.contains("30d") || combined.contains("monthly") {
+            return "30d"
+        }
+        return nil
     }
 
     private static func statusLineGroupName(for id: String) -> String {

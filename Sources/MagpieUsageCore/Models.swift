@@ -108,10 +108,14 @@ public struct QuotaWindow: Identifiable, Codable, Sendable, Equatable {
     public let id: String
     public let title: String
     public let subtitle: String?
+    /// Concise, unique label for charts and tooltips (e.g. "AGY Gemini 5h", "Codex 7d").
+    public let shortLabel: String?
     /// Remaining fraction in [0, 1]. Nil if unknown or disabled.
     public let remainingFraction: Double?
     public let resetAt: Date?
     public let resetDescription: String?
+    /// Cycle duration in seconds (e.g., 18000 for 5h, 604800 for 7d), used to compute elapsed % and pacing curves.
+    public let windowDurationSeconds: TimeInterval?
     /// Optional numeric label such as "420 / 500" or "$8.50 / $10.00"
     public let detailText: String?
     public let disabled: Bool
@@ -120,15 +124,18 @@ public struct QuotaWindow: Identifiable, Codable, Sendable, Equatable {
         id: String,
         title: String,
         subtitle: String? = nil,
+        shortLabel: String? = nil,
         remainingFraction: Double?,
         resetAt: Date? = nil,
         resetDescription: String? = nil,
+        windowDurationSeconds: TimeInterval? = nil,
         detailText: String? = nil,
         disabled: Bool = false
     ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
+        self.shortLabel = shortLabel
         if let f = remainingFraction, f.isFinite {
             self.remainingFraction = min(max(f, 0.0), 1.0)
         } else {
@@ -136,6 +143,8 @@ public struct QuotaWindow: Identifiable, Codable, Sendable, Equatable {
         }
         self.resetAt = resetAt
         self.resetDescription = resetDescription
+        self.windowDurationSeconds = windowDurationSeconds
+            ?? Self.inferDurationSeconds(windowHint: nil, id: id, title: title)
         self.detailText = detailText
         self.disabled = disabled
     }
@@ -147,6 +156,49 @@ public struct QuotaWindow: Identifiable, Codable, Sendable, Equatable {
     public var severity: QuotaSeverity {
         if disabled { return .unknown }
         return QuotaSeverity.from(remainingFraction: remainingFraction)
+    }
+
+    /// Fraction of the current quota window's time that has elapsed in [0, 1].
+    public func elapsedFraction(at now: Date = Date()) -> Double? {
+        guard let resetAt, resetAt.timeIntervalSince1970 > 86_400,
+              let duration = windowDurationSeconds, duration > 0
+        else {
+            return nil
+        }
+        let windowStart = resetAt.addingTimeInterval(-duration)
+        let elapsed = now.timeIntervalSince(windowStart) / duration
+        return min(max(elapsed, 0.0), 1.0)
+    }
+
+    /// Pacing ratio = usedFraction / elapsedFraction. > 1.0 means burning faster than even pace.
+    public func paceRatio(at now: Date = Date()) -> Double? {
+        guard let used = usedFraction,
+              let elapsed = elapsedFraction(at: now),
+              elapsed > 0.01
+        else {
+            return nil
+        }
+        return used / elapsed
+    }
+
+    public static func inferDurationSeconds(windowHint: String?, id: String, title: String) -> TimeInterval? {
+        let combined = [windowHint ?? "", id, title]
+            .joined(separator: " ")
+            .lowercased()
+            .replacingOccurrences(of: "_", with: "-")
+        if combined.contains("5h") || combined.contains("5-hour") || combined.contains("five hour") || combined.contains("five-hour") || combined.contains("session") {
+            return 5 * 3600
+        }
+        if combined.contains("7d") || combined.contains("weekly") || combined.contains("week") {
+            return 7 * 86_400
+        }
+        if combined.contains("24h") || combined.contains("daily") || combined.contains("day") {
+            return 86_400
+        }
+        if combined.contains("30d") || combined.contains("monthly") || combined.contains("month") {
+            return 30 * 86_400
+        }
+        return nil
     }
 }
 

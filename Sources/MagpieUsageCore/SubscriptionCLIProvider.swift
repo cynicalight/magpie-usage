@@ -36,14 +36,15 @@ public enum CodexBarCLIParser {
         }
 
         var windows: [QuotaWindow] = []
+        let prefix = shortProviderPrefix(for: kind)
         if let primary = usage.primary {
-            windows.append(makeWindow(id: "primary", defaultTitle: "Session (5h)", payload: primary))
+            windows.append(makeWindow(id: "primary", defaultTitle: "Session (5h)", shortLabel: "\(prefix) 5h", duration: 5 * 3600, payload: primary))
         }
         if let secondary = usage.secondary {
-            windows.append(makeWindow(id: "secondary", defaultTitle: "Weekly", payload: secondary))
+            windows.append(makeWindow(id: "secondary", defaultTitle: "Weekly", shortLabel: "\(prefix) 7d", duration: 7 * 86_400, payload: secondary))
         }
         if let tertiary = usage.tertiary {
-            windows.append(makeWindow(id: "tertiary", defaultTitle: "Model Limit", payload: tertiary))
+            windows.append(makeWindow(id: "tertiary", defaultTitle: "Model Limit", shortLabel: "\(prefix) Model", duration: nil, payload: tertiary))
         }
 
         guard !windows.isEmpty else {
@@ -69,7 +70,22 @@ public enum CodexBarCLIParser {
         )
     }
 
-    private static func makeWindow(id: String, defaultTitle: String, payload: WindowPayload) -> QuotaWindow {
+    private static func shortProviderPrefix(for kind: ProviderKind) -> String {
+        switch kind {
+        case .codex: return "Codex"
+        case .claudeCode: return "Claude"
+        case .geminiCLI: return "Gemini"
+        default: return kind.defaultDisplayName
+        }
+    }
+
+    private static func makeWindow(
+        id: String,
+        defaultTitle: String,
+        shortLabel: String,
+        duration: TimeInterval?,
+        payload: WindowPayload
+    ) -> QuotaWindow {
         let remainingFraction: Double?
         if let rem = payload.remainingPercent {
             remainingFraction = rem / 100.0
@@ -86,9 +102,11 @@ public enum CodexBarCLIParser {
         return QuotaWindow(
             id: id,
             title: title,
+            shortLabel: shortLabel,
             remainingFraction: remainingFraction,
             resetAt: resetDate,
-            resetDescription: payload.resetDescription
+            resetDescription: payload.resetDescription,
+            windowDurationSeconds: duration
         )
     }
 
