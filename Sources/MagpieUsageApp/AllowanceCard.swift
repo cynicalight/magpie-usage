@@ -1,6 +1,18 @@
 import MagpieUsageCore
 import SwiftUI
 
+extension ProviderSnapshot {
+    var providerName: String {
+        guard kind.category == .apiBalance, let split = displayName.range(of: " · ") else { return displayName }
+        return String(displayName[..<split.lowerBound])
+    }
+
+    var accountLabel: String? {
+        guard kind.category == .apiBalance, let split = displayName.range(of: " · ") else { return nil }
+        return String(displayName[split.upperBound...])
+    }
+}
+
 /// Magpie's panelQuotaCard / compactCard, with the same account and refresh target in both modes.
 struct AllowanceCard: View, Equatable {
     let model: UsageViewModel
@@ -49,10 +61,16 @@ struct AllowanceCard: View, Equatable {
                 if balanceOnly {
                     HStack(spacing: 6) {
                         ProviderBrandIconView(kind: snapshot.kind, size: 14, brand: BrandIconLoader.custom(icon))
-                        Text(snapshot.displayName)
+                        Text(snapshot.providerName).lineLimit(1)
                         refresh
                     }
-                    if snapshot.balance == nil { Text(status) }
+                    if snapshot.accountLabel != nil { who }
+                } else if snapshot.kind.category == .apiBalance && snapshot.status.isErrorOrUnavailable {
+                    if snapshot.accountLabel != nil { who }
+                    HStack(spacing: 3) {
+                        Text("Temporarily unavailable — hover for details").lineLimit(1).help(status)
+                        refresh
+                    }
                 } else if minimal && !windows.isEmpty {
                     HStack(spacing: 2) { who; refresh }.padding(.bottom, 2)
                     compactRows(date)
@@ -80,20 +98,20 @@ struct AllowanceCard: View, Equatable {
     }
 
     private var who: some View {
-        Text(snapshot.displayName).font(.system(size: 12.5)).foregroundStyle(MagpieTheme.fg).help(snapshot.sourceLabel ?? snapshot.displayName)
+        Text(snapshot.accountLabel ?? snapshot.displayName).font(.system(size: 12.5)).foregroundStyle(MagpieTheme.fg).help(snapshot.sourceLabel ?? snapshot.displayName)
     }
 
     private var refresh: some View {
         PanelAction(symbol: "arrow.clockwise", title: "Refresh \(snapshot.displayName)", busy: busy, size: 18) {
             model.refreshSingle(id: snapshot.id)
-        }.opacity(hovering || busy ? 1 : 0).frame(height: 14)
+        }.opacity(hovering || busy || snapshot.status.isErrorOrUnavailable ? 1 : 0).frame(height: 14)
     }
 
     private var status: String {
         switch snapshot.status {
         case .idle: return busy ? "Refreshing…" : "Not read yet"
         case .loading: return "Refreshing…"
-        case .error(let message): return message
+        case .error(let message), .unsupported(let message): return message
         case .unavailable(let reason, let hint): return [reason, hint].compactMap { $0 }.joined(separator: " ")
         case .ready: return "No allowance reported"
         }

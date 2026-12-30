@@ -37,14 +37,14 @@ package enum ProviderIcon: Codable, Hashable, Sendable {
             image = decoded
         case .website(let raw):
             icon = .picture(UUID())
-            image = try await download(raw, account: account)
+            image = try await WebsiteIcon(account: account).fetch(raw)
         case .automatic:
             guard account.validBaseURL, var parts = URLComponents(string: account.effectiveBaseURL) else {
                 throw APIBalanceParseError.apiError("Enter a Base URL first.")
             }
             parts.path = "/"
             icon = .picture(UUID())
-            image = try await download(parts.string ?? "", account: account)
+            image = try await WebsiteIcon(account: account).fetch(parts.string ?? "", automatic: true)
         }
         try Task.checkCancellation()
         try FileManager.default.createDirectory(at: store.icons, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -75,12 +75,25 @@ package enum ProviderIcon: Codable, Hashable, Sendable {
         return image
     }
 
-    private static func decode(_ data: Data) -> CGImage? {
-        if let source = CGImageSourceCreateWithData(data as CFData, nil),
-           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 128, kCGImageSourceShouldCacheImmediately: true
-           ] as CFDictionary) { return image }
+    static func decode(_ data: Data) -> CGImage? {
+        if let source = CGImageSourceCreateWithData(data as CFData, nil) {
+            let count = CGImageSourceGetCount(source)
+            // ICO files often put the 16px tile first. Prefer the nearest size at or above 128px.
+            var index = 0
+            if count > 1 {
+                var best = Int.max
+                for i in 0..<min(count, 64) {
+                    guard let props = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any],
+                          let width = props[kCGImagePropertyPixelWidth] as? Int else { continue }
+                    let rank = width >= 128 ? width - 128 : 1_000_000 - width
+                    if rank < best { best = rank; index = i }
+                }
+            }
+            if count > 0, let image = CGImageSourceCreateThumbnailAtIndex(source, index, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 128, kCGImageSourceShouldCacheImmediately: true
+            ] as CFDictionary) { return image }
+        }
         // SVG is handled by AppKit on macOS releases without an ImageIO SVG decoder.
         guard String(decoding: data.prefix(4096), as: UTF8.self).contains("<svg"),
               let source = NSImage(data: data), source.size.width > 0, source.size.height > 0,
@@ -93,54 +106,6 @@ package enum ProviderIcon: Codable, Hashable, Sendable {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
         source.draw(in: CGRect(x: (128 - w) / 2, y: (128 - h) / 2, width: w, height: h))
         return ctx.makeImage()
-    }
-
-    private static func download(_ raw: String, account: APIAccountConfig) async throws -> CGImage {
-        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let site = URL(string: value.contains("://") ? value : "https://" + value),
-              let host = site.host, !host.isEmpty, site.user == nil, site.password == nil,
-              site.scheme == "https" || (site.scheme == "http" && ["localhost", "127.0.0.1", "[::1]"].contains(host)) else {
-            throw APIBalanceParseError.apiError("Enter an HTTPS image or website URL.")
-        }
-        let client = APIBalanceClient()
-        var candidates: [URL] = []
-        do {
-            let data = try await client.iconData(at: site, account: account)
-            if let image = decode(data) { return image }
-            candidates = links(in: String(decoding: data.prefix(524288), as: UTF8.self), site: site)
-        } catch APIBalanceParseError.http(let code) where site.path.isEmpty || site.path == "/" {
-            if code >= 500 { throw APIBalanceParseError.http(code) }
-        }
-        if candidates.isEmpty || candidates.first?.path == "/logo.png",
-           let status = URL(string: "/api/status", relativeTo: site)?.absoluteURL,
-           let data = try? await client.iconData(at: status, account: account),
-           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let details = root["data"] as? [String: Any], let logo = details["logo"] as? String, !logo.isEmpty,
-           let url = URL(string: logo, relativeTo: site)?.absoluteURL, url.host == site.host, url.scheme == site.scheme,
-           url.port == site.port, url.user == nil, url.password == nil {
-            candidates.insert(url, at: 0)
-        }
-        var seen = Set([site])
-        candidates += ["/apple-touch-icon.png", "/favicon.ico", "/favicon.png"].compactMap { URL(string: $0, relativeTo: site)?.absoluteURL }
-        for url in candidates where seen.insert(url).inserted {
-            try Task.checkCancellation()
-            if let data = try? await client.iconData(at: url, account: account), let image = decode(data) { return image }
-        }
-        throw APIBalanceParseError.apiError("No usable website icon found. Try a direct image URL.")
-    }
-
-    static func links(in html: String, site: URL) -> [URL] {
-        var urls: [URL] = []
-        for match in html.matches(of: /(?i)<link\s+[^>]{1,2048}>/) {
-            let tag = match.output
-            guard tag.firstMatch(of: /(?i)\brel\s*=\s*["']?(?:shortcut\s+)?(?:apple-touch-)?icon\b/) != nil,
-                  let href = tag.firstMatch(of: /(?i)\bhref\s*=\s*["']?([^\s"'<>]+)/)?.1,
-                  let url = URL(string: String(href), relativeTo: site)?.absoluteURL,
-                  url.user == nil, url.password == nil, url.host == site.host, url.scheme == site.scheme, url.port == site.port else { continue }
-            urls.append(url)
-            if urls.count == 4 { break }
-        }
-        return urls
     }
 }
 

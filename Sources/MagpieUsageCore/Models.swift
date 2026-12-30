@@ -255,11 +255,12 @@ public enum ProviderStatus: Codable, Sendable, Equatable {
     case loading
     case ready
     case unavailable(reason: String, actionHint: String?)
+    case unsupported(reason: String)
     case error(message: String)
 
     public var isErrorOrUnavailable: Bool {
         switch self {
-        case .unavailable, .error: return true
+        case .unavailable, .unsupported, .error: return true
         default: return false
         }
     }
@@ -297,6 +298,13 @@ public struct ProviderSnapshot: Identifiable, Codable, Sendable, Equatable {
         self.balance = balance
         self.updatedAt = updatedAt
     }
+
+    package var showInPanel: Bool {
+        if case .unsupported = status { return false }
+        return kind.category != .apiBalance || balance != nil || !windows.isEmpty || status.isErrorOrUnavailable
+    }
+
+    package var isBalanceCard: Bool { balance != nil && windows.isEmpty }
 
     /// Lowest remaining fraction across all active quota windows (useful for menu bar badge).
     public var lowestRemainingFraction: Double? {

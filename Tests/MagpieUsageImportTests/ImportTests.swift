@@ -88,6 +88,24 @@ final class ImportTests: XCTestCase {
         XCTAssertNil(accounts[2].balanceQuery)
     }
 
+    func testNewAPIUserQuotaAndDedicatedCredentials() throws {
+        let id = SHA256.hash(data: Data("fixture".utf8)).prefix(5).map { String(format: "%02x", $0) }.joined()
+        let providers = try JSONDecoder().decode([BackupProvider].self, from: Data("""
+          [{"name":"Relay","gemini":"https://relay.test/v1beta","key":"fixture",
+            "balanceURL":"https://relay.test/api/usage/token","balancePath":"$data.user_quota.total_available / 500000"},
+           {"name":"Work","chat":"https://relay.test/v1","key":"fixture","balanceURL":"https://relay.test/api/usage/token",
+            "keyBalanceAuth":{"\(id)":{"token":"access","user":"42"}}}]
+          """.utf8))
+        let wallet = try XCTUnwrap(providers[0].accounts().first?.balanceQuery)
+        XCTAssertEqual(wallet.field, "data.user_quota.total_available")
+        XCTAssertEqual(wallet.divisor, "500000")
+        let balance = try XCTUnwrap(providers[1].accounts().first(where: \.isBalanceCredential))
+        XCTAssertEqual(balance.userID, "42")
+        XCTAssertEqual(balance.apiKey, "access")
+        XCTAssertEqual(balance.relayEndpoint(.user), "https://relay.test/api/user/self")
+        XCTAssertEqual(try BalanceQuery().request(for: balance).value(forHTTPHeaderField: "Authorization"), "access")
+    }
+
     func testRedactionAndRefusalToOverwriteChangedOrInvalidConfig() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

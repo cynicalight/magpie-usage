@@ -19,7 +19,10 @@ private final class ProviderTrust: NSObject, URLSessionTaskDelegate {
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        completionHandler(nil)
+        guard let original = task.originalRequest,
+              let location = response.value(forHTTPHeaderField: "Location"),
+              let target = URL(string: location, relativeTo: response.url)?.absoluteURL else { return completionHandler(nil) }
+        completionHandler(APIBalanceClient.canonicalRedirect(original, to: target))
     }
 }
 
@@ -30,6 +33,19 @@ public struct APIBalanceClient: Sendable {
     public init() { session = Self.verified }
 
     private static let verified = makeSession(origin: nil)
+
+    // Several NewAPI routers canonicalize /api/usage/token to /api/usage/token/.
+    // Rebuild from the original GET so Authorization survives only that exact redirect.
+    static func canonicalRedirect(_ original: URLRequest, to target: URL) -> URLRequest? {
+        guard original.httpMethod == "GET", let url = original.url,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              !parts.percentEncodedPath.hasSuffix("/") else { return nil }
+        parts.percentEncodedPath += "/"
+        guard parts.url == target else { return nil }
+        var redirected = original
+        redirected.url = target
+        return redirected
+    }
 
     private init(session: URLSession) { self.session = session }
 
@@ -103,6 +119,15 @@ public struct APIBalanceClient: Sendable {
             case .anthropicAdmin:
                 return try await fetchAnthropicAdmin(account: account, base: base, key: key)
             case .customRelay:
+                if let origin = ZhipuPlan.origin(for: account) {
+                    let headers = ["Authorization": key]
+                    let data = try await get(urlString: origin + "/api/monitor/usage/quota/limit", extraHeaders: headers)
+                    let plan = try ZhipuPlan.parse(data)
+                    let term = try? await get(urlString: origin + "/api/biz/subscription/list", extraHeaders: headers)
+                    let badge = [plan.level, term.flatMap(ZhipuPlan.term)].compactMap { $0 }.joined(separator: " · ")
+                    return ProviderSnapshot(id: account.id, kind: account.kind, displayName: account.effectiveDisplayName,
+                                            badgeText: badge, sourceLabel: URL(string: origin)?.host, status: .ready, windows: plan.windows)
+                }
                 return try await fetchCustomRelay(account: account, base: base, key: key)
             default:
                 return ProviderSnapshot(
@@ -207,8 +232,11 @@ public struct APIBalanceClient: Sendable {
         let format = account.relayFormat ?? .automatic
         var probes: [String] = []
         if format == .automatic {
-            guard account.noBalanceProbe != true else {
-                throw APIBalanceParseError.apiError("Automatic balance checks are off. Select a balance format.")
+            if account.noBalanceProbe == true || URL(string: base)?.host == "generativelanguage.googleapis.com" {
+                let reason = account.noBalanceProbe == true ? "Automatic balance checks are off. Select a balance format."
+                    : "Gemini does not provide an API key balance endpoint."
+                return ProviderSnapshot(id: account.id, kind: account.kind, displayName: account.effectiveDisplayName,
+                                        status: .unsupported(reason: reason))
             }
             if !userID.isEmpty { probes.append(RelayFormat.user.defaultPath) }
             probes += ["/v1/usage", RelayFormat.token.defaultPath, RelayFormat.billing.defaultPath, "/dashboard/billing/credit_grants"]
@@ -217,6 +245,7 @@ public struct APIBalanceClient: Sendable {
             probes = [format.defaultPath]
         }
         var failures: [String] = []
+        var unsupported = format == .automatic
         for probe in probes {
             try Task.checkCancellation()
             guard let url = format == .automatic ? base + probe : account.relayEndpoint(format) else {
@@ -227,8 +256,9 @@ public struct APIBalanceClient: Sendable {
                 let summary: BalanceSummary
                 switch probe {
                 case RelayFormat.user.defaultPath:
-                    let headers = userID.isEmpty ? [:] : ["New-Api-User": userID, "Rix-Api-User": userID]
-                    let data = try await get(urlString: url, bearer: key, extraHeaders: headers)
+                    var headers = userID.isEmpty ? [:] : ["New-Api-User": userID, "Rix-Api-User": userID]
+                    headers["Authorization"] = account.isBalanceCredential || format == .user || !userID.isEmpty ? key : "Bearer \(key)"
+                    let data = try await get(urlString: url, extraHeaders: headers)
                     summary = try APIBalanceParsers.parseOneAPIUserSelf(data)
                 case RelayFormat.token.defaultPath:
                     summary = try APIBalanceParsers.parseOneAPITokenUsage(await get(urlString: url, bearer: key))
@@ -248,11 +278,21 @@ public struct APIBalanceClient: Sendable {
                 }
                 return makeBalanceSnapshot(account: account, badge: "Relay", host: base, balance: summary)
             } catch let error as APIBalanceParseError {
+                switch error {
+                case .http(404), .http(405), .http(410), .http(501), .invalidResponse: break
+                case .unlimited: throw error
+                default: unsupported = false
+                }
                 failures.append("\(path): \(error.localizedDescription)")
             }
         }
         let prefix = format == .automatic ? "No matching balance endpoint. " : ""
-        throw APIBalanceParseError.apiError(prefix + failures.joined(separator: " · "))
+        let detail = prefix + failures.joined(separator: " · ")
+        if unsupported {
+            return ProviderSnapshot(id: account.id, kind: account.kind, displayName: account.effectiveDisplayName,
+                                    sourceLabel: URL(string: base)?.host, status: .unsupported(reason: detail))
+        }
+        throw APIBalanceParseError.apiError(detail)
     }
 
     // MARK: - Helpers
@@ -302,7 +342,9 @@ public struct APIBalanceClient: Sendable {
 
     func iconData(at url: URL, account: APIAccountConfig) async throws -> Data {
         try await scoped(account) { client in
-            let (data, http) = try await client.read(URLRequest(url: url), limit: 4_194_304)
+            var request = URLRequest(url: url, timeoutInterval: 6)
+            request.setValue("MagpieUsage", forHTTPHeaderField: "User-Agent")
+            let (data, http) = try await client.read(request, limit: 4_194_304)
             guard (200...299).contains(http.statusCode) else { throw APIBalanceParseError.http(http.statusCode) }
             return data
         }

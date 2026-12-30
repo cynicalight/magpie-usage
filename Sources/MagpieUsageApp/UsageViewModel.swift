@@ -24,7 +24,9 @@ extension ProviderSnapshot {
 extension AppConfig {
     func icon(for snapshot: ProviderSnapshot) -> ProviderIcon? {
         guard snapshot.kind.category == .apiBalance else { return nil }
-        return apiAccounts.first { $0.id == snapshot.id }?.icon
+        guard let account = apiAccounts.first(where: { $0.id == snapshot.id }) else { return nil }
+        if let icon = account.icon { return icon }
+        return URL(string: account.effectiveBaseURL)?.host == "open.bigmodel.cn" ? .zhipu : nil
     }
 }
 

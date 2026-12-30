@@ -146,7 +146,8 @@ struct BackupProvider: Decodable {
         guard allowed(token), let balanceURL, var parts = URLComponents(string: balanceURL),
               let host = parts.host?.lowercased(), !host.contains("google"), !host.contains("antigravity"),
               !parts.path.lowercased().contains("oauth"), !parts.path.isEmpty else { return nil }
-        let path = parts.path
+        let tokenQuery = parts.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == "api/usage/token"
+        let path = tokenQuery ? "/api/user/self" : parts.path
         parts.path = ""
         guard let base = parts.string else { return nil }
         var account = APIAccountConfig(kind: .customRelay, name: "\(name) · Balance", apiKey: token,
@@ -155,7 +156,7 @@ struct BackupProvider: Decodable {
         account.relayPath = path
         account.balanceOnly = true
         account.insecureSkipVerify = insecureTLS ?? insecureSkipVerify
-        if !trim(balancePath).isEmpty || !path.hasSuffix("/api/user/self") {
+        if !tokenQuery && (!trim(balancePath).isEmpty || !path.hasSuffix("/api/user/self")) {
             applyQuery(to: &account)
             account.isEnabled = enabled && account.balanceQuery != nil
         }

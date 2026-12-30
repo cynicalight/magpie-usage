@@ -49,25 +49,32 @@ struct QuickPanelView: View {
 
     private var ordered: [ProviderSnapshot] { model.ordered(by: model.config.panelOrder) }
 
-    // renderPanelQuota: only adjacent balance cards share a two-column grid.
+    // Keep a single grid at the first balance, even if a key in the middle failed.
     private struct Group: Identifiable {
         var items: [ProviderSnapshot]
         var id: String { items[0].id }
-        var balances: Bool { items[0].kind.category == .apiBalance && items[0].windows.isEmpty }
+        var balances: Bool { items[0].isBalanceCard }
     }
 
     private func groups(_ snapshots: [ProviderSnapshot]) -> [Group] {
         var result: [Group] = []
+        var grid: Int?
         for item in snapshots {
-            if item.kind.category == .apiBalance, item.windows.isEmpty, result.last?.balances == true {
-                result[result.count - 1].items.append(item)
-            } else { result.append(Group(items: [item])) }
+            if item.isBalanceCard {
+                if let grid {
+                    result[grid].items.append(item)
+                    continue
+                }
+                grid = result.count
+            }
+            result.append(Group(items: [item]))
         }
         return result
     }
 
     @ViewBuilder private var cards: some View {
-        let visible = ordered.filter { model.config.hiddenPanelIDs?.contains($0.id) != true }
+        let available = ordered.filter(\.showInPanel)
+        let visible = available.filter { model.config.hiddenPanelIDs?.contains($0.id) != true }
         let empty = visible.filter(\.exhausted).count
         let fold = empty > 0 && empty < visible.count
         let show = model.config.panelShowEmpty == true
@@ -87,9 +94,11 @@ struct QuickPanelView: View {
                         let snapshot = group.items[0]
                         HStack(spacing: 8) {
                             ProviderBrandIconView(kind: snapshot.kind, size: 14, brand: BrandIconLoader.custom(model.config.icon(for: snapshot)))
-                            Text(snapshot.displayName.uppercased()).groupTitle()
+                            Text(snapshot.providerName.uppercased()).groupTitle()
                             Spacer(minLength: 0)
-                            if let plan = snapshot.badgeText { Text(plan).font(.system(size: 12)).foregroundStyle(MagpieTheme.faint) }
+                            if let plan = snapshot.badgeText, !snapshot.status.isErrorOrUnavailable {
+                                Text(plan).font(.system(size: 12)).foregroundStyle(plan.contains("Expires") ? MagpieTheme.amber : MagpieTheme.faint)
+                            }
                             if !snapshot.windows.isEmpty {
                                 Button(model.config.percentageMode == .remaining ? "LEFT" : "USED", action: model.togglePercentageMode)
                                     .buttonStyle(PanelPill(small: true)).help("Switch between used and remaining")
@@ -111,7 +120,7 @@ struct QuickPanelView: View {
                         model.saveConfig()
                     }
                 }
-                if visible.count != model.snapshots.count { Text("\(model.snapshots.count - visible.count) hidden").font(.caption) }
+                if visible.count != available.count { Text("\(available.count - visible.count) hidden").font(.caption) }
             }.buttonStyle(PanelPill())
         }
     }

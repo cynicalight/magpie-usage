@@ -83,15 +83,19 @@ struct IconPicker: View {
     @State private var asking = false
     @State private var address = ""
     @State private var failure: String?
+    @State private var loaded = false
+    @State private var pending: ProviderIcon.Source?
     @State private var request: Task<Void, Never>?
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                ProviderBrandIconView(kind: kind, size: 22, brand: preview).frame(width: 36, height: 36)
+                Group {
+                    if request != nil { ProgressView().controlSize(.small).accessibilityLabel("Loading icon") }
+                    else { ProviderBrandIconView(kind: kind, size: 22, brand: preview) }
+                }.frame(width: 36, height: 36)
                     .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(MagpieTheme.line))
-                    .overlay { if request != nil { ProgressView().controlSize(.small) } }
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 3) { sources; presets }.fixedSize()
                     VStack(alignment: .leading, spacing: 3) {
@@ -99,6 +103,14 @@ struct IconPicker: View {
                         HStack(spacing: 3) { presets }
                     }
                 }.buttonStyle(MagpieButton(.ghost))
+            }
+            if request != nil {
+                HStack(spacing: 6) {
+                    Text("Loading icon…").font(.caption).foregroundStyle(MagpieTheme.muted)
+                    if !asking { Button("Cancel", action: reset).buttonStyle(MagpieButton(.ghost)) }
+                }
+            } else if loaded {
+                Label("Icon loaded", systemImage: "checkmark").font(.caption).foregroundStyle(MagpieTheme.green)
             }
             if asking {
                 HStack {
@@ -109,6 +121,12 @@ struct IconPicker: View {
                 }
             }
             if let failure { Text(failure).font(.caption).foregroundStyle(MagpieTheme.red).fixedSize(horizontal: false, vertical: true) }
+        }
+        .onChange(of: menu) {
+            if !menu, let source = pending {
+                pending = nil
+                load(source)
+            }
         }
         .onChange(of: draft.apiRoot) { reset() }
         .onChange(of: draft.insecureSkipVerify) { reset() }
@@ -122,15 +140,15 @@ struct IconPicker: View {
         }.popover(isPresented: $menu, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Icon").font(.caption).foregroundStyle(MagpieTheme.muted).padding(.horizontal, 9).padding(.vertical, 4)
-                option("Auto", "Use the site’s icon from the Base URL") { load(.automatic) }
+                option("Auto", "Use the site’s icon from the Base URL") { pending = .automatic }
                 option("Image or website URL…", "A picture’s address, or a site whose icon to use") { reset(); asking = true }
-                option("Letter icon", "The name’s first letter on a colored tile") { load(.letter(draft.effectiveDisplayName)) }
+                option("Letter icon", "The name’s first letter on a colored tile") { pending = .letter(draft.effectiveDisplayName) }
             }.padding(6).frame(width: 286)
         }
     }
 
     private func option(_ title: String, _ note: String, action: @escaping () -> Void) -> some View {
-        Button { menu = false; action() } label: {
+        Button { action(); menu = false } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .medium))
                 Text(note).font(.system(size: 11)).foregroundStyle(MagpieTheme.muted)
@@ -156,7 +174,7 @@ struct IconPicker: View {
 
     private func choose() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.png, .jpeg, .svg, .icns]
+        panel.allowedContentTypes = [.png, .jpeg, .svg, .icns, .ico, .webP]
         panel.allowsMultipleSelection = false
         panel.begin { result in
             if result == .OK, let url = panel.url { load(.picture(url)) }
@@ -167,6 +185,8 @@ struct IconPicker: View {
         request?.cancel()
         request = nil
         failure = nil
+        pending = nil
+        loaded = false
         asking = false
     }
 
@@ -179,12 +199,16 @@ struct IconPicker: View {
     private func load(_ source: ProviderIcon.Source) {
         request?.cancel()
         failure = nil
+        loaded = false
         request = Task { [draft] in
             do {
                 let (icon, image) = try await ProviderIcon.create(source, account: draft, store: store)
                 try Task.checkCancellation()
                 BrandIconLoader.cache(image, as: icon)
-                select(icon)
+                request = nil
+                asking = false
+                draft.icon = icon
+                loaded = true
             } catch {
                 guard !Task.isCancelled else { return }
                 failure = APIBalanceClient.reason(error)

@@ -40,7 +40,8 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 - **Custom OpenAI-Compatible / OneAPI / NewAPI Relay**: enter the HTTPS base URL and API key under **Providers → Add a provider → Custom**. Auto strips `/v1`, `/v1beta` and common inference suffixes. It checks `/v1/usage`, `/api/usage/token`, OpenAI billing and credit grants, and `/api/user/self` (first if a user ID is set). Select a format to override its path. NewAPI uses 500,000 units per USD. Unlimited keys need user quota access to report a balance.
 - **Certificate**: verification is on by default. Skip verification only for a trusted server on a trusted network. Someone impersonating that server can read your key. The exception applies only to the Base URL host and port, not other custom balance hosts.
 - **Fetch models** requests `/v1/models` with the current key. Filter the returned IDs in the editor and save to keep them locally.
-- **Icon**: choose a PNG, JPEG, SVG or ICNS file, select a built-in brand, or use **Get icon** for a website, image URL or letter tile. Icon downloads do not send API keys. Images are cached under `~/.config/magpie-usage/icons/`. **Default** restores the original mark.
+- **Icon**: choose a PNG, JPEG, WebP, ICO, SVG or ICNS file, select a built-in brand, or use **Get icon** for a website, image URL or letter tile. Auto prefers the panel's own logo to the generic NewAPI favicon and tries parent domains if needed. Icon downloads do not send API keys. Images are cached under `~/.config/magpie-usage/icons/`. **Default** restores the original mark.
+- **GLM Coding Plan**: Auto reads quota windows and subscription dates from `open.bigmodel.cn` or `api.z.ai`. The panel shows actual balances in the grid, keeps failed reads on separate rows with details on hover, and omits unsupported endpoints. **Test** still shows the probe results.
 
 ### Custom balance queries
 

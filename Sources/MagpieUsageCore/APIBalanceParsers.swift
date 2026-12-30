@@ -4,12 +4,14 @@ public enum APIBalanceParseError: LocalizedError, Equatable, Sendable {
     case invalidResponse(String)
     case http(Int)
     case apiError(String)
+    case unlimited
 
     public var errorDescription: String? {
         switch self {
         case .invalidResponse(let detail): return "Unexpected API response: \(detail)"
         case .http(let status): return "HTTP \(status)" + ([401, 403].contains(status) ? " (check credentials)" : "")
         case .apiError(let message): return message
+        case .unlimited: return "Unlimited key. Enable user quota queries or configure an account access token and user ID."
         }
     }
 }
@@ -411,14 +413,17 @@ public enum APIBalanceParsers {
         guard let token = root["data"] as? [String: Any] else {
             throw APIBalanceParseError.invalidResponse("missing token data")
         }
-        if token["unlimited_quota"] as? Bool == true {
+        // A panel may expose only the account wallet, even without an unlimited_quota flag.
+        let unlimited = token["unlimited_quota"] as? Bool == true ||
+            ["1", "true"].contains((token["unlimited_quota"] as? String)?.lowercased() ?? "")
+        if unlimited || number(token["total_available"]) == nil {
             let account = token["user_quota"] as? [String: Any]
             let wallet = number(account?["total_available"])
             let plan = number(account?["subscription_available"])
-            guard wallet != nil || plan != nil else {
-                throw APIBalanceParseError.apiError("Unlimited key: enable user quota queries or use an account token.")
+            if wallet != nil || plan != nil {
+                return BalanceSummary(primaryAmount: ((wallet ?? 0) + (plan ?? 0)) / quotaPerDollar, currency: "USD")
             }
-            return BalanceSummary(primaryAmount: ((wallet ?? 0) + (plan ?? 0)) / quotaPerDollar, currency: "USD")
+            if unlimited { throw APIBalanceParseError.unlimited }
         }
         return try credits(token, scale: quotaPerDollar)
     }
@@ -430,6 +435,7 @@ public enum APIBalanceParsers {
         guard let available = number(values["total_available"]) ?? difference else {
             throw APIBalanceParseError.invalidResponse("missing total_available or granted/used")
         }
+        if (granted ?? available) / scale >= 100_000_000 { throw APIBalanceParseError.unlimited }
         let limit = granted.map { $0 / scale }
         let spent = used.map { $0 / scale }
         var breakdown: [BalanceBreakdownItem] = []
@@ -457,6 +463,8 @@ public enum APIBalanceParsers {
         guard let limit = number(sub["hard_limit_usd"]) ?? number(sub["system_hard_limit_usd"]) else {
             throw APIBalanceParseError.invalidResponse("missing hard_limit_usd")
         }
+        // NewAPI uses a synthetic $100M hard limit for keys without a spending cap.
+        guard limit >= 0, limit < 100_000_000 else { throw APIBalanceParseError.unlimited }
         return limit
     }
 

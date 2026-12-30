@@ -63,7 +63,7 @@ public struct BalanceQuery: Codable, Equatable, Sendable {
         }
         let key = account.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw APIBalanceParseError.apiError("Enter an API key.") }
-        if keyHeader.isEmpty { try set("Authorization", "Bearer \(key)") }
+        if keyHeader.isEmpty { try set("Authorization", account.isBalanceCredential ? key : "Bearer \(key)") }
         else { try set(keyHeader, key) }
         for header in headers { try set(header.name, header.value) }
         return request

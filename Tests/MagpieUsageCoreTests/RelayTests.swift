@@ -45,13 +45,66 @@ final class RelayTests: XCTestCase {
 
     func testIconDiscovery() throws {
         let site = try XCTUnwrap(URL(string: "https://site.test/welcome"))
-        let links = ProviderIcon.links(in: """
+        let links = WebsiteIcon.links(in: """
             <link rel="apple-touch-icon" href="/touch.png">
             <link href='assets/brand.svg' rel='shortcut icon'>
             <link rel='icon' href='file:///private.png'>
             <link rel='icon' href='https://other.test/remote.png'>
             """, site: site)
-        XCTAssertEqual(links.map(\.absoluteString), ["https://site.test/touch.png", "https://site.test/assets/brand.svg"])
+        XCTAssertEqual(links.map(\.absoluteString), ["https://site.test/assets/brand.svg", "https://site.test/touch.png"])
+    }
+
+    func testCanonicalRedirectOnlyAddsSlash() throws {
+        let base = "https://relay.test/api/usage/token"
+        var request = URLRequest(url: try XCTUnwrap(URL(string: base)))
+        request.setValue("Bearer fixture", forHTTPHeaderField: "Authorization")
+        let target = try XCTUnwrap(URL(string: base + "/"))
+        let next = try XCTUnwrap(APIBalanceClient.canonicalRedirect(request, to: target))
+        XCTAssertEqual(next.value(forHTTPHeaderField: "Authorization"), "Bearer fixture")
+        for address in ["https://other.test/api/usage/token/", "http://relay.test/api/usage/token/", "https://relay.test/elsewhere", base + "/?x=y"] {
+            XCTAssertNil(APIBalanceClient.canonicalRedirect(request, to: try XCTUnwrap(URL(string: address))))
+        }
+    }
+
+    func testUnlimitedSentinelAndWallet() throws {
+        for limit in [100000000, 100000001] {
+            XCTAssertThrowsError(try APIBalanceParsers.parseOpenAICompatibleBilling(
+                subscriptionData: Data("{\"hard_limit_usd\":\(limit)}".utf8), usageData: Data(#"{"total_usage":6448}"#.utf8))) {
+                XCTAssertEqual($0 as? APIBalanceParseError, .unlimited)
+            }
+        }
+        let wallet = Data(#"{"data":{"user_quota":{"total_available":45270000}}}"#.utf8)
+        XCTAssertEqual(try APIBalanceParsers.parseOneAPITokenUsage(wallet).primaryAmount, 90.54)
+    }
+
+    func testPlanAndPanelClassification() throws {
+        let plan = try ZhipuPlan.parse(Data("""
+        {"success":true,"code":200,"data":{"level":"max","limits":[
+          {"type":"TOKENS_LIMIT","unit":6,"number":7,"percentage":58,"nextResetTime":1800000000000},
+          {"type":"TIME_LIMIT","unit":5,"number":1,"percentage":75},
+          {"type":"TOKENS_LIMIT","unit":3,"number":5,"percentage":34,"nextResetTime":1799900000000}
+        ]}}
+        """.utf8))
+        XCTAssertEqual(plan.level, "max")
+        XCTAssertEqual(plan.windows.map(\.title), ["5h", "7d"])
+        XCTAssertEqual(plan.windows.map(\.windowDurationSeconds), [18000, 604800])
+        XCTAssertEqual(plan.windows.map { UsageFormatters.formatPercentage($0.remainingFraction) }, ["66%", "42%"])
+        XCTAssertEqual(plan.windows.last?.resetAt, Date(timeIntervalSince1970: 1800000000))
+        XCTAssertEqual(ZhipuPlan.term(Data(#"{"data":[{"status":"VALID","valid":"2026-12-03 00:00:00-2027-01-03 00:00:00"}]}"#.utf8)), "Expires Jan 3")
+        XCTAssertThrowsError(try ZhipuPlan.parse(Data(#"{"success":false,"code":"1000"}"#.utf8))) {
+            XCTAssertEqual($0 as? APIBalanceParseError, .http(401))
+        }
+        let unavailable = ProviderSnapshot(id: "relay", kind: .customRelay, displayName: "R", status: .unsupported(reason: "404"))
+        let failure = ProviderSnapshot(id: "key", kind: .deepSeek, displayName: "D", status: .error(message: "HTTP 401"))
+        let quota = ProviderSnapshot(id: "glm", kind: .customRelay, displayName: "GLM", status: .ready, windows: plan.windows)
+        let wallet = ProviderSnapshot(id: "pay", kind: .customRelay, displayName: "P", status: .ready, balance: BalanceSummary(primaryAmount: 0, currency: "USD"))
+        let visible = [unavailable, failure, quota, wallet].filter(\.showInPanel)
+        XCTAssertEqual(visible.map(\.id), ["key", "glm", "pay"])
+        XCTAssertEqual(visible.filter(\.isBalanceCard).map(\.id), ["pay"])
+        let history = UsageHistoryStore(fileURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        let series = history.queryPacingSeries(snapshots: visible, now: Date(timeIntervalSince1970: 1799890000))
+        XCTAssertEqual(series.map { Int($0.currentUsedPercent.rounded()) }, [34, 58])
+        XCTAssertEqual(series.map { $0.points.count }, [2, 2])
     }
 
     @MainActor func testIconAndModelPersistence() async throws {
