@@ -37,6 +37,12 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 - **Anthropic API** (Admin API Key `/v1/organizations/cost_report`)
 - **Custom OpenAI-Compatible / OneAPI / NewAPI Relay**: choose **Providers → Add a provider → Custom** once per relay. Enter the display name, HTTPS base URL and API key or access token. Auto tries `/api/user/self` when a user ID is present, then `/api/usage/token`, then OpenAI billing. Select a specific format to override its path (OpenAI appends `/subscription` and `/usage` to the billing prefix). Only send credentials to a relay you trust.
 
+## Import from Magpie
+
+Build with `swift build -c release --product magpie-usage-import`. Run `.build/release/magpie-usage-import [--dry-run] [path]` in Terminal. The default file is `/tmp/magpie.magpie-backup`. Enter the passphrase at the hidden prompt, never on the command line. Use only a backup you trust: after an import the app restarts and queries enabled providers.
+
+The importer reads [Magpie v1](https://github.com/yetone/magpie/blob/fe47af5ce1f2f94c3c304fea131c9490cc1be8f3/internal/backup/backup.go) provider keys and named extra keys, not subscription sign-ins or OAuth credentials. It preserves existing accounts with the same name and base URL, other settings, and disabled states. Dry runs neither write nor restart. A successful import saves `~/.config/magpie-usage/config.json` with mode `0600`. Custom relays still need a compatible balance endpoint; OpenAI and Anthropic cost queries require admin keys.
+
 ## Build, Test & Install (macOS 14+)
 
 ```bash

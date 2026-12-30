@@ -83,18 +83,20 @@ struct PanelAction: View {
     var busy = false
     var size: CGFloat = 26
     let action: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.48, weight: .medium))
-                .rotationEffect(.degrees(busy && !reduceMotion ? 360 : 0))
-                .animation(busy && !reduceMotion ? .linear(duration: 0.85).repeatForever(autoreverses: false) : nil, value: busy)
-                .frame(width: size, height: size)
+            Image(systemName: symbol).font(.system(size: size * 0.48, weight: .medium))
+                .frame(width: size, height: size).opacity(busy ? 0 : 1)
         }
         .buttonStyle(MagpieButton(.icon))
         .disabled(busy)
+        .overlay {
+            if busy {
+                ProgressView().progressViewStyle(.circular).controlSize(size < 22 ? .mini : .small)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .accessibilityLabel(title)
         .help(title)
     }

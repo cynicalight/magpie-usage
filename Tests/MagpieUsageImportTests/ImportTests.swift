@@ -1,0 +1,84 @@
+import CryptoKit
+import Foundation
+import MagpieUsageCore
+@testable import MagpieUsageImport
+import XCTest
+
+final class ImportTests: XCTestCase {
+    private let pass = Data("mock 密码  ".utf8)
+
+    private func encrypted(_ json: String) throws -> BackupEnvelope {
+        let salt = Data(0..<16)
+        let key = try BackupEnvelope.derive(passphrase: pass, salt: salt, iterations: 600_000)
+        let aad = Data("magpie-backup/1/pbkdf2-sha256/600000/000102030405060708090a0b0c0d0e0f".utf8)
+        let box = try AES.GCM.seal(Data(json.utf8), using: key, authenticating: aad)
+        let json = try JSONSerialization.data(withJSONObject: [
+            "format": "magpie-backup", "version": 1, "kdf": "pbkdf2-sha256", "iterations": 600000,
+            "salt": salt.base64EncodedString(), "nonce": Data(box.nonce).base64EncodedString(),
+            "data": (box.ciphertext + box.tag).base64EncodedString()
+        ])
+        return try JSONDecoder().decode(BackupEnvelope.self, from: json)
+    }
+
+    func testAuthenticatedImportPreservesLocalSettingsAndExcludesSignIns() throws {
+        let envelope = try encrypted("""
+        {"version":1,"keys":true,"providers":[
+          {"id":"openrouter","name":"Router","chat":"https://openrouter.ai/api/v1","key":"replace-me-never"},
+          {"name":"DeepSeek","preset":"deepseek","key":"fixture-main"},
+          {"name":"My relay","baseAPI":"responses","chat":"https://other.test/v1","responses":"https://relay.test/a/v1/","key":"fixture-a",
+           "keys":[{"name":"Work","key":"fixture-b","off":true}],"balanceURL":"https://relay.test/api/user/self","balanceToken":"fixture-balance","headers":{"New-Api-User":"42"}},
+          {"name":"My relay","chat":"https://RELAY.test/a/v1","key":"duplicate"},
+          {"id":"antigravity","key":"sensitive","chat":"https://relay.test"},
+          {"preset":"agy","key":"sensitive","chat":"https://relay.test"},
+          {"id":"agy-local","key":"sensitive","chat":"https://relay.test"},
+          {"kind":"oauth","key":"sensitive","chat":"https://relay.test"},
+          {"name":"Google OAuth","key":"sensitive","chat":"https://relay.test"},
+          {"name":"Not sign-in","key":"ya29.sensitive","chat":"https://relay.test"},
+          {"name":"Empty","accessToken":"sensitive","chat":"https://relay.test"}],
+          "signIns":{"google":{"key":"sensitive"}},"gatewayKeys":[{"key":"sensitive"}]}
+        """)
+        XCTAssertThrowsError(try envelope.accounts(passphrase: Data("wrong".utf8)))
+        let accounts = try envelope.accounts(passphrase: pass)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("config.json")
+        let old = APIAccountConfig(kind: .openRouter, name: "router", apiKey: "kept")
+        let original = AppConfig(refreshIntervalMinutes: 5, enabledSubscriptions: [.codex], apiAccounts: [old])
+        try ConfigStore(fileURL: url).save(original)
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        root["futureSetting"] = true
+        try JSONSerialization.data(withJSONObject: root).write(to: url)
+        let plan = try ImportPlan(accounts: accounts, url: url)
+        XCTAssertEqual(plan.additions.map(\.kind), [.deepSeek, .customRelay, .customRelay, .customRelay])
+        XCTAssertEqual(plan.additions.map(\.apiKey), ["fixture-main", "fixture-a", "fixture-b", "fixture-balance"])
+        XCTAssertEqual(plan.additions[1].effectiveBaseURL, "https://relay.test/a/v1")
+        XCTAssertFalse(plan.additions[2].isEnabled)
+        XCTAssertEqual(plan.additions[3].userID, "42")
+        XCTAssertFalse(plan.summary.joined().contains("fixture-"))
+        try plan.save()
+        let data = try Data(contentsOf: url)
+        let saved = try JSONDecoder().decode(AppConfig.self, from: data)
+        XCTAssertEqual(saved.apiAccounts, [old] + plan.additions)
+        XCTAssertEqual(saved.enabledSubscriptions, [.codex])
+        XCTAssertEqual(saved.refreshIntervalMinutes, 5)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["futureSetting"] as? Bool, true)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("sensitive"))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertTrue(try ImportPlan(accounts: accounts, url: url).additions.isEmpty)
+    }
+
+    func testRedactionAndRefusalToOverwriteChangedOrInvalidConfig() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("config.json")
+        let item = APIAccountConfig(kind: .customRelay, name: "leaked-secret", apiKey: "secret", baseURL: "https://relay.test/secret")
+        let plan = try ImportPlan(accounts: [item], url: url)
+        XCTAssertFalse(plan.summary.joined().contains("secret"))
+        try plan.save()
+        let invalid = Data("corrupt".utf8)
+        try invalid.write(to: url)
+        XCTAssertThrowsError(try plan.save())
+        XCTAssertThrowsError(try ImportPlan(accounts: [item], url: url))
+        XCTAssertEqual(try Data(contentsOf: url), invalid)
+    }
+}

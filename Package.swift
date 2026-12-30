@@ -7,6 +7,7 @@ let package = Package(
         .macOS(.v14)
     ],
     products: [
+        .executable(name: "magpie-usage-import", targets: ["MagpieUsageImport"]),
         .library(
             name: "MagpieUsageCore",
             targets: ["MagpieUsageCore"]
@@ -29,6 +30,8 @@ let package = Package(
                 .copy("Resources")
             ]
         ),
+        .executableTarget(name: "MagpieUsageImport", dependencies: ["MagpieUsageCore"]),
+        .testTarget(name: "MagpieUsageImportTests", dependencies: ["MagpieUsageImport", "MagpieUsageCore"]),
         .testTarget(
             name: "MagpieUsageCoreTests",
             dependencies: ["MagpieUsageCore"],
