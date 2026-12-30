@@ -70,6 +70,7 @@ struct MagpieButton: ButtonStyle {
 
 struct MagpieToggle: ToggleStyle {
     var checkbox = false
+    var monochrome = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
@@ -85,10 +86,11 @@ struct MagpieToggle: ToggleStyle {
                         }.frame(width: 14, height: 14)
                     configuration.label
                 } else {
-                    Capsule().fill(configuration.isOn ? MagpieTheme.accent : MagpieTheme.fg.opacity(0.2))
-                        .frame(width: 30, height: 17)
+                    Capsule().fill(configuration.isOn ? (monochrome ? MagpieTheme.fg : MagpieTheme.accent) : MagpieTheme.fg.opacity(0.2))
+                        .frame(width: monochrome ? 32 : 30, height: monochrome ? 19 : 17)
                         .overlay(alignment: configuration.isOn ? .trailing : .leading) {
-                            Circle().fill(.white).frame(width: 13, height: 13).padding(2)
+                            Circle().fill(monochrome && configuration.isOn ? MagpieTheme.settingsCanvas : Color.white)
+                                .frame(width: monochrome ? 15 : 13, height: monochrome ? 15 : 13).padding(2)
                         }
                 }
             }.frame(minHeight: 24).contentShape(Rectangle())

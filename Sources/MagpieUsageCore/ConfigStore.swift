@@ -53,6 +53,7 @@ public struct APIAccountConfig: Identifiable, Codable, Sendable, Equatable {
     public var relayFormat: RelayFormat?
     public var relayPath: String?
     public var balanceQuery: BalanceQuery?
+    package var membership: ProviderGroup.Membership?
     public var isEnabled: Bool
 
     public init(

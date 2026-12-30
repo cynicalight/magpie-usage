@@ -40,11 +40,12 @@ enum BrandIconLoader {
 
     @MainActor private static var images: [ProviderKind: NSImage] = [:]
     @MainActor private static var resources: [String: Data] = [:]
+    @MainActor private(set) static var zhipu: NSImage?
 
     @MainActor static func prepare() async {
         resources = await Task.detached {
             var files: [String: Data] = [:]
-            for file in ProviderKind.allCases.map({ resourceSpec(for: $0).fileName }) + ["tray-magpie.png"] {
+            for file in ProviderKind.allCases.map({ resourceSpec(for: $0).fileName }) + ["tray-magpie.png", "zhipu.svg"] {
                 if let url = iconURL(named: file) { files[file] = try? Data(contentsOf: url) }
             }
             if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
@@ -53,6 +54,7 @@ enum BrandIconLoader {
             }
             return files
         }.value
+        zhipu = resources.removeValue(forKey: "zhipu.svg").flatMap(NSImage.init(data:))
         if let data = resources.removeValue(forKey: "app"), let icon = NSImage(data: data) {
             NSApp.applicationIconImage = icon
         }
@@ -94,9 +96,10 @@ enum BrandIconLoader {
 struct ProviderBrandIconView: View {
     let kind: ProviderKind
     var size: CGFloat = 17
+    var brand: NSImage?
 
     var body: some View {
-        if let img = BrandIconLoader.nsImage(for: kind) {
+        if let img = brand ?? BrandIconLoader.nsImage(for: kind) {
             let spec = BrandIconLoader.resourceSpec(for: kind)
             Image(nsImage: img)
                 .renderingMode(spec.isTemplate ? .template : .original)

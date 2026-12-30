@@ -3,6 +3,39 @@ import XCTest
 @testable import MagpieUsageCore
 
 final class MagpieUsageCoreTests: XCTestCase {
+    func testProviderGroupKeepsKeyIDsAndIndependentSwitchesAcrossSave() throws {
+        let a = APIAccountConfig(kind: .deepSeek, name: "DeepSeek · Work", apiKey: "key-work-1234")
+        let b = APIAccountConfig(kind: .deepSeek, name: "DeepSeek · Home", apiKey: "key-home-2345", isEnabled: false)
+        var group = try XCTUnwrap(ProviderGroup.grouped([a, b]).first)
+        XCTAssertEqual(group.keys.map(\.name), ["Work", "Home"])
+        group.isEnabled = false
+        group.settings.name = "Personal"
+        group.keys[0].value = "replacement"
+        group.keys.append(.init(name: "Team", value: "key-team-4567"))
+        let encoded = try JSONEncoder().encode(group.accounts)
+        let saved = try JSONDecoder().decode([APIAccountConfig].self, from: encoded)
+        XCTAssertEqual(saved.map(\.isEnabled), [false, false, false])
+        var restored = try XCTUnwrap(ProviderGroup.grouped(saved).first)
+        restored.isEnabled = true
+        XCTAssertEqual(restored.accounts.map(\.isEnabled), [true, false, true])
+        XCTAssertEqual(restored.accounts.map(\.apiKey), ["replacement", b.apiKey, "key-team-4567"])
+        XCTAssertEqual(restored.accounts[0].id, a.id)
+        restored.keys.removeFirst()
+        XCTAssertEqual(restored.accounts[0].id, b.id)
+        XCTAssertEqual(restored.accounts[0].name, "Personal · Home")
+    }
+
+    func testLegacyGroupingSeparatesEndpointsAndBalanceCredentials() {
+        let a = APIAccountConfig(kind: .customRelay, name: "Relay", apiKey: "primary", baseURL: "https://a.test")
+        var b = APIAccountConfig(kind: .customRelay, name: "Relay · B", apiKey: "secondary", baseURL: "https://a.test")
+        let c = APIAccountConfig(kind: .customRelay, name: "Relay · C", apiKey: "third", baseURL: "https://c.test")
+        let token = APIAccountConfig(kind: .customRelay, name: "Relay · Balance", apiKey: "token", baseURL: "https://a.test")
+        XCTAssertEqual(ProviderGroup.grouped([a, b, c, token]).map { $0.keys.map(\.value) },
+                       [["primary", "secondary"], ["third"], ["token"]])
+        b.balanceQuery = BalanceQuery()
+        XCTAssertEqual(ProviderGroup.grouped([a, b]).map { $0.keys.map(\.value) }, [["primary"], ["secondary"]])
+    }
+
     // MARK: - Antigravity (`agy usage --json`) Tests
 
     @MainActor

@@ -55,6 +55,7 @@ struct BackupProvider: Decodable {
         let primary = Extra(name: keyName, key: key, protocol: keyProtocol, off: false)
         var result: [APIAccountConfig] = []
         var labels = Set<String>()
+        var groupIDs: [String: String] = [:]
         for (index, entry) in ([primary] + (keys ?? [])).enumerated() {
             let value = trim(entry.key)
             guard allowed(value), let base = endpoint(for: entry.protocol),
@@ -71,9 +72,14 @@ struct BackupProvider: Decodable {
                 parts.path = ""
                 address = parts.string ?? base
             }
-            let account = APIAccountConfig(kind: kind, name: accountName, apiKey: value, baseURL: address,
+            var account = APIAccountConfig(kind: kind, name: accountName, apiKey: value, baseURL: address,
                                            isEnabled: off != true && entry.off != true)
             guard account.validBaseURL else { continue }
+            let endpoint = account.effectiveBaseURL
+            let groupID = groupIDs[endpoint] ?? account.id
+            groupIDs[endpoint] = groupID
+            account.membership = ProviderGroup.Membership(providerID: groupID, providerName: title, keyName: label,
+                                                         keyEnabled: entry.off != true, providerEnabled: off != true)
             result.append(account)
             if let keyBalanceAuth {
                 let fingerprint = SHA256.hash(data: Data(value.utf8)).prefix(5).map { String(format: "%02x", $0) }.joined()

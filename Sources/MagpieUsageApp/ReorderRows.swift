@@ -104,17 +104,31 @@ struct Grip: View {
     let name: String
     let track: (CGFloat, Bool) -> Void
     let shift: (Int) -> Void
+    var compact = false
+    var brand: NSImage?
+    @State private var hovered = false
+
+    func providerHandle(brand: NSImage?) -> Self {
+        var grip = self
+        grip.compact = true
+        grip.brand = brand
+        return grip
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: compact ? 0 : 6) {
             VStack(spacing: 2) {
                 ForEach(0..<3) { _ in
                     HStack(spacing: 2) { Circle(); Circle() }.frame(width: 8, height: 3)
                 }
             }.foregroundStyle(MagpieTheme.faint)
-            ProviderBrandIconView(kind: kind, size: 17)
-        }.frame(width: 40, height: 28).contentShape(Rectangle())
+                .opacity(compact && !hovered ? 0 : 1)
+                .frame(width: compact ? 0 : 8)
+                .offset(x: compact ? -6 : 0)
+            ProviderBrandIconView(kind: kind, size: compact ? 22 : 17, brand: brand)
+        }.frame(width: compact ? 22 : 40, height: 28).contentShape(Rectangle())
             .overlay(GripTrackingView(track: track))
+            .onHover { if compact { hovered = $0 } }
             .focusable()
             .onKeyPress(keys: [.upArrow, .downArrow]) { press in
                 guard press.modifiers.contains(.option) else { return .ignored }

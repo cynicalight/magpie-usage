@@ -13,7 +13,9 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
   - **Refresh**: Enabled providers update independently as results arrive. Hover a card to refresh only that provider.
   - Bundled PDF brand icons for all 12 providers, with light/dark template tinting for monochrome marks.
 - **Settings → Allowances**: Preview the actual menu bar image. Choose providers, drag logos to reorder, select windows, switch between logos, numbers or both, and optionally include pace. Quotas stack in pairs, shortest cycles first. The bird keeps the panel accessible when nothing is selected.
-- **Providers**: Search, switch providers on or off, or choose **Add a provider**. Open a row to edit a key, endpoint or local subscription source. Expand **Turned off** to restore a disabled provider.
+- **Main window**: Launch the app to open Providers. Closing the window leaves the menu bar running. Open the app again to bring the window forward. Use `open -a MagpieUsage --args --silent` for a menu-bar-only cold start.
+- **Providers**: Search by provider, key name or host, or choose **Add a provider**. Click a short key code or host to copy the full value to the system clipboard. A key count copies all keys, one per line. Expand **Disabled providers** to restore a provider.
+- **Accounts**: Open a provider to add, disable or remove keys. Click a key's pencil to rename, show or replace it. Each key retains its own history and menu bar settings. **Test** checks the key being edited, otherwise the first enabled key. All keys share the provider's Base URL and balance query. Save applies changes; closing the editor asks before discarding edits.
 - **Strictly Compliant Antigravity (`agy`) Monitoring**:
   - Uses **only** the official, unmodified `agy` CLI (`>= 1.5.22`) read-only command `agy usage --json`, or an opt-in passive `statusLine` JSON snapshot.
   - Runs with closed stdin, private temp working directory, `AGY_CLI_DISABLE_AUTO_UPDATE=true`, browser-launch guards (`BROWSER=/usr/bin/false`), 12s usage timeout, and 1 MiB output cap.
@@ -39,7 +41,7 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 
 ### Custom balance queries
 
-In any API account editor, choose **Query → Custom** to replace the preset with one GET request. Enter an HTTPS URL or a path appended to the Base URL. Check the destination host before testing: an absolute URL sends the key to that host instead. Plain HTTP is limited to loopback. Redirects are not followed.
+In any API account editor, choose **Advanced → Balance query → Custom** to replace the preset with one GET request. Enter an HTTPS URL or a path appended to the Base URL. Check the destination host before testing: an absolute URL sends the key to that host instead. Plain HTTP is limited to loopback. Redirects are not followed.
 
 Leave **API key header** empty for `Authorization: Bearer …`, or enter a header name such as `X-API-Key` to send the raw key. Add any required headers (e.g. `New-Api-User` or `Rix-Api-User`) separately. These values are stored with the account.
 

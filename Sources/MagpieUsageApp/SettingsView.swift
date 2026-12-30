@@ -10,9 +10,9 @@ struct SettingsView: View {
         case about = "About"
     }
 
-    @State private var section: Page = .allowances
-    @State private var visited: Set<Page> = [.allowances]
-    @State private var editor: APIAccountConfig?
+    @State private var section: Page = .providers
+    @State private var visited: Set<Page> = [.providers]
+    @State private var editor: ProviderGroup?
     private let titleHeight: CGFloat = 36
 
     var body: some View {
@@ -21,6 +21,23 @@ struct SettingsView: View {
                 if let bird = BrandIconLoader.trayBirdImage() { Image(nsImage: bird).accessibilityHidden(true) }
                 Text("Magpie Usage").fontWeight(.semibold)
             }.frame(height: titleHeight)
+            pages
+                .disabled(editor != nil)
+                .accessibilityHidden(editor != nil)
+                .blur(radius: editor == nil ? 0 : 7)
+                .clipped()
+                .overlay {
+                    if let editor {
+                        ProviderEditor(model: model, initial: editor, close: { self.editor = nil }).id(editor.id)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .background(MagpieTheme.settingsCanvas).foregroundStyle(MagpieTheme.fg).font(.system(size: 13))
+    }
+
+    private var pages: some View {
+        VStack(spacing: 0) {
             Segments(options: Page.allCases, value: $section, title: { $0.rawValue }, fullWidth: true)
                 .padding(.horizontal, 16).padding(.bottom, 12)
                 .accessibilityLabel("Settings pages")
@@ -36,18 +53,6 @@ struct SettingsView: View {
                     }
                 }
             }.onChange(of: section) { visited.insert(section) }
-        }
-        .buttonStyle(.plain)
-        .background(MagpieTheme.settingsCanvas).foregroundStyle(MagpieTheme.fg).font(.system(size: 13))
-        .disabled(editor != nil)
-        .overlay {
-            if let editor {
-                ZStack {
-                    Color.black.opacity(0.24).ignoresSafeArea()
-                    ProviderEditor(model: model, initial: editor, close: { self.editor = nil }).id(editor.id)
-                        .padding(.horizontal, 24).padding(.vertical, 16)
-                }.padding(.top, titleHeight)
-            }
         }
     }
 

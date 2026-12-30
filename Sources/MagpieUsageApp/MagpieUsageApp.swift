@@ -36,13 +36,14 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
     private var globalClickMonitor: Any?
     private var localKeyMonitor: Any?
     private var viewModel: UsageViewModel?
+    private var showOnReady = !CommandLine.arguments.contains("--silent")
 
     static func main() {
         let app = NSApplication.shared
         let delegate = MagpieUsageAppMain()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)
-        app.run()
+        withExtendedLifetime(delegate) { app.run() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -50,6 +51,14 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
             await BrandIconLoader.prepare()
             start(await UsageViewModel())
         }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // A reopen can arrive while the icons and configuration are still loading.
+        if viewModel == nil { showOnReady = true } else { openSettings() }
+        return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -81,6 +90,17 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         applyAppearance(vm.config.appearance)
         vm.onAppearanceChange = { [weak self] in self?.applyAppearance($0) }
         buildFrostedPanel(viewModel: vm)
+        if showOnReady {
+            openSettings()
+            // LSUIElement launches can leave the previous app active despite activate().
+            // Ask Launch Services once, never from the reopen delegate it calls back.
+            if !NSApp.isActive, Bundle.main.bundleURL.pathExtension == "app" {
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                configuration.createsNewApplicationInstance = false
+                NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration)
+            }
+        }
         vm.refreshAll()
     }
 
@@ -239,17 +259,20 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         defer { closePanel() }
 
         if let window = settingsWindow {
+            if NSApp.isHidden { NSApp.unhide(nil) }
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
             NSApp.activate()
             return
         }
 
-        let window = NSWindow(
+        let window = MainWindow(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: min(500, (NSScreen.main?.visibleFrame.height ?? 760) * 0.85)),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
-        window.title = "Magpie Usage Settings"
+        window.title = "Magpie Usage"
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
         window.titlebarSeparatorStyle = .none
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -268,5 +291,23 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
         self.settingsWindow = window
+    }
+}
+
+// Accessory apps have no Edit or Window menu to dispatch these equivalents.
+private final class MainWindow: NSWindow {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.modifierFlags.intersection([.command, .option, .shift, .control]) == .command else {
+            return super.performKeyEquivalent(with: event)
+        }
+        switch event.charactersIgnoringModifiers {
+        case "w": performClose(nil); return true
+        case "a": firstResponder?.selectAll(nil); return true
+        case "c": if let editor = firstResponder as? NSText { editor.copy(nil); return true }
+        case "x": if let editor = firstResponder as? NSText { editor.cut(nil); return true }
+        case "v": if let editor = firstResponder as? NSText { editor.paste(nil); return true }
+        default: break
+        }
+        return super.performKeyEquivalent(with: event)
     }
 }
