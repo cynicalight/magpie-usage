@@ -39,13 +39,31 @@ enum BrandIconLoader {
     }
 
     @MainActor private static var images: [ProviderKind: NSImage] = [:]
+    @MainActor private static var resources: [String: Data] = [:]
+
+    @MainActor static func prepare() async {
+        resources = await Task.detached {
+            var files: [String: Data] = [:]
+            for file in ProviderKind.allCases.map({ resourceSpec(for: $0).fileName }) + ["tray-magpie.png"] {
+                if let url = iconURL(named: file) { files[file] = try? Data(contentsOf: url) }
+            }
+            if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+                ?? Bundle.module.url(forResource: "icon_512x512@2x", withExtension: "png", subdirectory: "Resources/AppIcon.iconset") {
+                files["app"] = try? Data(contentsOf: url)
+            }
+            return files
+        }.value
+        if let data = resources.removeValue(forKey: "app"), let icon = NSImage(data: data) {
+            NSApp.applicationIconImage = icon
+        }
+    }
 
     @MainActor
     static func nsImage(for kind: ProviderKind) -> NSImage? {
         if let cached = images[kind] { return cached }
         let spec = resourceSpec(for: kind)
-        guard let url = iconURL(named: spec.fileName),
-              let image = NSImage(contentsOf: url)
+        guard let data = resources.removeValue(forKey: spec.fileName),
+              let image = NSImage(data: data)
         else {
             return nil
         }
@@ -54,9 +72,10 @@ enum BrandIconLoader {
         return image
     }
 
-    static func trayBirdImage() -> NSImage? {
-        if let url = iconURL(named: "tray-magpie.png"),
-           let image = NSImage(contentsOf: url)
+    @MainActor static func trayBirdImage() -> NSImage? { bird }
+    @MainActor private static let bird: NSImage? = {
+        if let data = resources.removeValue(forKey: "tray-magpie.png"),
+           let image = NSImage(data: data)
         {
             image.size = NSSize(width: 17, height: 17)
             image.isTemplate = true
@@ -69,7 +88,7 @@ enum BrandIconLoader {
             return img
         }
         return nil
-    }
+    }()
 }
 
 struct ProviderBrandIconView: View {

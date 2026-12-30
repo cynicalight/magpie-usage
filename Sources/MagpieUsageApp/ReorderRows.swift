@@ -11,8 +11,12 @@ struct ReorderRows<Item: Identifiable, Row: View>: View where Item.ID == String 
     let name: (Item) -> String
     @ViewBuilder let row: (Item, Grip) -> Row
     @Namespace private var list
-    @State private var frames: [String: CGRect] = [:]
-    @State private var drag: Drag?
+    // Geometry is input to pointer events, not observable row content.
+    private final class Frames { var rects: [String: CGRect] = [:] }
+    @State private var frames = Frames()
+    @State private var sourceID: String?
+    @State private var destinationID: String?
+    @State private var pointer = DragPointer()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Drag {
@@ -24,7 +28,7 @@ struct ReorderRows<Item: Identifiable, Row: View>: View where Item.ID == String 
         guard let from = items.firstIndex(where: { $0.id == drag.id }) else { return nil }
         var to = from
         for (index, item) in items.enumerated() {
-            guard let frame = frames[item.id] else { continue }
+            guard let frame = frames.rects[item.id] else { continue }
             if index < from && drag.y < frame.midY { return index }
             if index > from && drag.y > frame.midY { to = index }
         }
@@ -33,18 +37,22 @@ struct ReorderRows<Item: Identifiable, Row: View>: View where Item.ID == String 
 
     var body: some View {
         let space = list
-        let destination = drag.flatMap(target)
-        let source = items.firstIndex { $0.id == drag?.id }
+        let destination = items.firstIndex { $0.id == destinationID }
+        let source = items.firstIndex { $0.id == sourceID }
         VStack(spacing: spacing) {
             ForEach(items) { item in
-                let lifted = drag?.id == item.id
+                let lifted = sourceID == item.id
                 let grip = Grip(kind: kind(item), name: name(item), track: { delta, finished in
-                    guard let frame = frames[item.id] else { return }
+                    guard let frame = frames.rects[item.id] else { return }
                     let current = Drag(id: item.id, y: frame.midY + delta)
                     if !finished {
-                        drag = current
+                        pointer.delta = delta
+                        let destination = target(current).map { items[$0].id }
+                        if destinationID != destination { destinationID = destination }
+                        if sourceID != item.id { sourceID = item.id }
                     } else {
-                        drag = nil
+                        sourceID = nil
+                        destinationID = nil
                         if let index = target(current), items[index].id != item.id {
                             withAnimation(reduceMotion ? nil : .smooth(duration: 0.18)) { move(item.id, items[index].id) }
                         }
@@ -63,21 +71,31 @@ struct ReorderRows<Item: Identifiable, Row: View>: View where Item.ID == String 
                         }
                     }
                     .overlay(alignment: .leading) {
-                        if lifted, let drag, let frame = frames[item.id] {
-                            ProviderBrandIconView(kind: kind(item), size: 17).padding(6)
-                                .background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 7))
-                                .shadow(color: .black.opacity(0.16), radius: 4, y: 1)
-                                .offset(x: 4, y: drag.y - frame.midY).allowsHitTesting(false)
-                        }
+                        if lifted { DragBadge(kind: kind(item), pointer: pointer) }
                     }
                     .zIndex(lifted ? 1 : 0)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frames[item.id] = $0 }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frames.rects[item.id] = $0 }
                     .onDisappear {
-                        frames[item.id] = nil
-                        if drag?.id == item.id { drag = nil }
+                        frames.rects[item.id] = nil
+                        if sourceID == item.id { sourceID = nil; destinationID = nil }
                     }
             }
         }.coordinateSpace(name: list)
+    }
+}
+
+// Only the badge tracks every mouse move; rows change at insertion boundaries.
+@Observable private final class DragPointer { var delta: CGFloat = 0 }
+
+private struct DragBadge: View {
+    let kind: ProviderKind
+    let pointer: DragPointer
+
+    var body: some View {
+        ProviderBrandIconView(kind: kind, size: 17).padding(6)
+            .background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 7))
+            .shadow(color: .black.opacity(0.16), radius: 4, y: 1)
+            .offset(x: 4, y: pointer.delta).allowsHitTesting(false)
     }
 }
 

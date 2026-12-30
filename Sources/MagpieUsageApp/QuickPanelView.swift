@@ -80,7 +80,7 @@ struct QuickPanelView: View {
                         Text("BALANCES").groupTitle()
                         LazyVGrid(columns: [.init(spacing: 8, alignment: .top), .init(alignment: .top)], spacing: 8) {
                             ForEach(group.items) { snapshot in
-                                AllowanceCard(model: model, snapshot: snapshot, balanceOnly: true)
+                                AllowanceCard(model: model, snapshot: snapshot, balanceOnly: true).equatable()
                             }
                         }
                     } else {
@@ -95,7 +95,7 @@ struct QuickPanelView: View {
                                     .buttonStyle(PanelPill(small: true)).help("Switch between used and remaining")
                             }
                         }
-                        AllowanceCard(model: model, snapshot: snapshot, balanceOnly: false)
+                        AllowanceCard(model: model, snapshot: snapshot, balanceOnly: false).equatable()
                     }
                 }
             }

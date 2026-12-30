@@ -2,15 +2,31 @@ import MagpieUsageCore
 import SwiftUI
 
 /// Magpie's panelQuotaCard / compactCard, with the same account and refresh target in both modes.
-struct AllowanceCard: View {
+struct AllowanceCard: View, Equatable {
     let model: UsageViewModel
     let snapshot: ProviderSnapshot
     let balanceOnly: Bool
+    let busy: Bool
+    let mode: PercentageDisplayMode
+    let minimal: Bool
+    let series: [PacingSeries]
+
+    init(model: UsageViewModel, snapshot: ProviderSnapshot, balanceOnly: Bool) {
+        self.model = model
+        self.snapshot = snapshot
+        self.balanceOnly = balanceOnly
+        busy = model.refreshingIDs.contains(snapshot.id)
+        mode = model.config.percentageMode
+        minimal = model.config.panelCompact == true
+        series = model.pacingSeries[snapshot.id] ?? []
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.snapshot == rhs.snapshot && lhs.balanceOnly == rhs.balanceOnly &&
+            lhs.busy == rhs.busy && lhs.mode == rhs.mode && lhs.minimal == rhs.minimal && lhs.series == rhs.series
+    }
     @State private var hovering = false
     @State private var inspecting = false
-    private var busy: Bool { model.refreshingIDs.contains(snapshot.id) }
-    private var mode: PercentageDisplayMode { model.config.percentageMode }
-    private var minimal: Bool { model.config.panelCompact == true }
     private var windows: [QuotaWindow] { snapshot.windows }
 
     private func marker(_ window: QuotaWindow, at now: Date) -> Double? {
@@ -18,7 +34,15 @@ struct AllowanceCard: View {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { time in
+        if windows.isEmpty {
+            content(at: .now)
+        } else {
+            TimelineView(.periodic(from: .now, by: 30)) { time in content(at: time.date) }
+        }
+    }
+
+    private func content(at date: Date) -> some View {
+        Group {
             VStack(alignment: .leading, spacing: minimal && !balanceOnly ? 5 : 4) {
                 if balanceOnly {
                     HStack(spacing: 6) {
@@ -29,9 +53,9 @@ struct AllowanceCard: View {
                     if snapshot.balance == nil { Text(status) }
                 } else if minimal && !windows.isEmpty {
                     HStack(spacing: 2) { who; refresh }.padding(.bottom, 2)
-                    compactRows(time.date)
+                    compactRows(date)
                 } else {
-                    detailed(time.date)
+                    detailed(date)
                 }
                 if let balance = snapshot.balance { amount(balance) }
             }
@@ -84,7 +108,6 @@ struct AllowanceCard: View {
     }
 
     @ViewBuilder private func detailed(_ now: Date) -> some View {
-        let series = model.pacingSeries.filter { $0.providerId == snapshot.id }
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 who

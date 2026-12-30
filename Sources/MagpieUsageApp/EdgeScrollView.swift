@@ -18,8 +18,8 @@ struct EdgeScrollView<Content: View>: View {
                     return overflow
                 } action: { edges = $0 }
             }
-            .overlay(alignment: .top) { blur(edge: .top) }
-            .overlay(alignment: .bottom) { blur(edge: .bottom) }
+            .overlay(alignment: .top) { if edges.contains(.top) { blur(edge: .top) } }
+            .overlay(alignment: .bottom) { if edges.contains(.bottom) { blur(edge: .bottom) } }
             .mask {
                 VStack(spacing: 0) {
                     LinearGradient(colors: [edges.contains(.top) ? .clear : .black, .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
@@ -40,7 +40,7 @@ struct EdgeScrollView<Content: View>: View {
                     .frame(height: 24, alignment: edge == .top ? .top : .bottom)
             }
         }
-        .opacity(edges.contains(edge) ? 1 : 0)
+        .transition(.opacity)
         .allowsHitTesting(false)
     }
 }

@@ -11,6 +11,7 @@ struct SettingsView: View {
     }
 
     @State private var section: Page = .allowances
+    @State private var visited: Set<Page> = [.allowances]
     @State private var editor: APIAccountConfig?
     private let titleHeight: CGFloat = 36
 
@@ -23,14 +24,18 @@ struct SettingsView: View {
             Segments(options: Page.allCases, value: $section, title: { $0.rawValue }, fullWidth: true)
                 .padding(.horizontal, 16).padding(.bottom, 12)
                 .accessibilityLabel("Settings pages")
-            switch section {
-            case .providers: ProvidersView(model: model, editor: $editor)
-            case .general: page(general)
-            case .allowances:
-                preview
-                page(allowances)
-            case .about: page(about)
-            }
+            // Preserve scroll position and avoid reconstructing AppKit controls on every switch.
+            ZStack(alignment: .top) {
+                ForEach(Page.allCases, id: \.self) { tab in
+                    if visited.contains(tab) || tab == section {
+                        content(tab)
+                            .opacity(section == tab ? 1 : 0)
+                            .allowsHitTesting(section == tab)
+                            .accessibilityHidden(section != tab)
+                            .disabled(section != tab)
+                    }
+                }
+            }.onChange(of: section) { visited.insert(section) }
         }
         .buttonStyle(.plain)
         .background(MagpieTheme.settingsCanvas).foregroundStyle(MagpieTheme.fg).font(.system(size: 13))
@@ -43,6 +48,16 @@ struct SettingsView: View {
                         .padding(.horizontal, 24).padding(.vertical, 16)
                 }.padding(.top, titleHeight)
             }
+        }
+    }
+
+    @ViewBuilder private func content(_ tab: Page) -> some View {
+        switch tab {
+        case .providers: ProvidersView(model: model, editor: $editor)
+        case .general: page(general)
+        case .allowances:
+            VStack(spacing: 0) { preview; page(allowances) }
+        case .about: page(about)
         }
     }
 

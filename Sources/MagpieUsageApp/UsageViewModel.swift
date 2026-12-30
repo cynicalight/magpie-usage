@@ -21,7 +21,7 @@ extension ProviderSnapshot {
     }
 }
 
-struct MenuBarCell {
+struct MenuBarCell: Equatable {
     let kind: ProviderKind
     let name: String
     let rows: [String]
@@ -64,7 +64,8 @@ final class UsageViewModel {
         }
     }
     var snapshots: [ProviderSnapshot] = []
-    var pacingSeries: [PacingSeries] = []
+    private(set) var pacingSeries: [String: [PacingSeries]] = [:]
+    @ObservationIgnored private(set) var configWrite: Task<Void, Never>?
     var isRefreshing: Bool { !refreshingIDs.isEmpty }
     private(set) var refreshingIDs: Set<String> = []
     private var historyWrite: Task<Void, Never>?
@@ -82,14 +83,13 @@ final class UsageViewModel {
     init(
         configStore: ConfigStore = ConfigStore(),
         historyStore: UsageHistoryStore = UsageHistoryStore()
-    ) {
+    ) async {
         self.configStore = configStore
         self.historyStore = historyStore
-        let initial = configStore.load()
+        let initial = await Task.detached { configStore.load() }.value
         self.config = initial
         self.savedConfig = initial
         syncSnapshotsWithConfig()
-        rebuildPacingSeries()
         scheduleAutoRefresh()
     }
 
@@ -119,18 +119,21 @@ final class UsageViewModel {
     }
 
     func saveConfig() {
-        try? configStore.save(config)
+        guard config != savedConfig else { return }
+        configWrite = Task.detached(priority: .userInitiated) { [configWrite, configStore, config] in
+            await configWrite?.value
+            try? configStore.save(config)
+        }
         if config.enabledSubscriptions != savedConfig.enabledSubscriptions || config.apiAccounts != savedConfig.apiAccounts {
             syncSnapshotsWithConfig()
-            rebuildPacingSeries()
+            let active = Set(snapshots.map(\.id))
+            if !pacingSeries.keys.allSatisfy(active.contains) {
+                pacingSeries = pacingSeries.filter { active.contains($0.key) }
+            }
         }
         if config.refreshIntervalMinutes != savedConfig.refreshIntervalMinutes { scheduleAutoRefresh() }
         savedConfig = config
         onStatusBarUpdate?(statusBarState)
-    }
-
-    func rebuildPacingSeries() {
-        pacingSeries = historyStore.queryPacingSeries(snapshots: snapshots)
     }
 
     func refreshAll() { refresh(only: nil) }
@@ -194,8 +197,8 @@ final class UsageViewModel {
                 return store.queryPacingSeries(snapshots: [snapshot], now: now)
             }.value
             guard let self, self.snapshots.contains(where: { $0.id == snapshot.id }) else { return }
-            self.pacingSeries.removeAll { $0.providerId == snapshot.id }
-            self.pacingSeries.append(contentsOf: series)
+            guard series != (self.pacingSeries[snapshot.id] ?? []) else { return }
+            self.pacingSeries[snapshot.id] = series.isEmpty ? nil : series
         }
     }
 

@@ -46,12 +46,22 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
-            ?? Bundle.module.url(forResource: "icon_512x512@2x", withExtension: "png", subdirectory: "Resources/AppIcon.iconset")
-        if let iconURL, let icon = NSImage(contentsOf: iconURL) {
-            NSApp.applicationIconImage = icon
+        Task {
+            await BrandIconLoader.prepare()
+            start(await UsageViewModel())
         }
-        let vm = UsageViewModel()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let write = viewModel?.configWrite else { return .terminateNow }
+        Task {
+            await write.value
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
+    private func start(_ vm: UsageViewModel) {
         self.viewModel = vm
 
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -163,10 +173,9 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         let idealHeight = min(panel.frame.height, top - screenFrame.minY - 8)
         let y = round(top - idealHeight)
 
-        panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: idealHeight), display: true)
-        NSApp.activate()
+        let frame = NSRect(x: x, y: y, width: panelWidth, height: idealHeight)
+        if panel.frame != frame { panel.setFrame(frame, display: false) }
         panel.makeKeyAndOrderFront(nil)
-        panel.invalidateShadow()
 
         installDismissMonitors()
     }
@@ -205,9 +214,15 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
 
     // MARK: - Menu bar provider
 
+    private var lastCells: [MenuBarCell]?
+    private var lastBird = false
+
     private func applyStatusBarState(_ cells: [MenuBarCell]) {
-        guard let button = statusItem?.button else { return }
-        let image = MenuBarImage.render(cells, showBird: viewModel?.config.menuBarBird == true)
+        let bird = viewModel?.config.menuBarBird == true
+        guard let button = statusItem?.button, cells != lastCells || bird != lastBird else { return }
+        lastCells = cells
+        lastBird = bird
+        let image = MenuBarImage.render(cells, showBird: bird)
         button.image = image
         viewModel?.menuBarImage = image
         button.imagePosition = .imageOnly
@@ -219,8 +234,9 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
     // MARK: - Settings window
 
     private func openSettings() {
-        closePanel()
         guard let vm = viewModel else { return }
+        // Give AppKit a key window before ordering out the panel.
+        defer { closePanel() }
 
         if let window = settingsWindow {
             window.makeKeyAndOrderFront(nil)
@@ -240,8 +256,11 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.isMovableByWindowBackground = true
-        let hosting = NSHostingView(rootView: SettingsView(model: vm).frame(minWidth: 540, minHeight: 380))
-        hosting.sizingOptions = [.minSize]
+        window.contentMinSize = NSSize(width: 540, height: 380)
+        let hosting = NSHostingView(rootView: SettingsView(model: vm))
+        hosting.sizingOptions = []
+        hosting.frame = window.contentView?.bounds ?? .zero
+        hosting.autoresizingMask = [.width, .height]
         hosting.safeAreaRegions = []
         window.contentView = hosting
         window.center()
