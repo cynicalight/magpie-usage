@@ -3,67 +3,33 @@ import SwiftUI
 
 struct SettingsView: View {
     let model: UsageViewModel
-    @State private var sidebar = false
-    @State private var providers = false
-    @State private var section = "Allowances"
+    private enum Page: String, CaseIterable {
+        case providers = "Providers"
+        case general = "General"
+        case allowances = "Allowances"
+        case about = "About"
+    }
+
+    @State private var section: Page = .allowances
     @State private var editor: APIAccountConfig?
-    private let pages = ["General", "Allowances", "About"]
+    private let titleHeight: CGFloat = 36
 
     var body: some View {
-        HStack(spacing: 0) {
-            if sidebar {
-                VStack(alignment: .leading, spacing: 0) {
-                    sideToggle.padding(.leading, 86).frame(height: 50)
-                    navButton("Providers", "square.stack", active: providers) { providers = true }
-                    Spacer()
-                    Divider().padding(.vertical, 8)
-                    navButton("Settings", "gearshape", active: !providers) { providers = false }
-                    if !providers {
-                        ForEach(pages, id: \.self) { page in
-                            navButton(page, nil, active: section == page) { section = page }.padding(.leading, 24)
-                        }
-                    }
-                }.padding(.horizontal, 10).padding(.bottom, 10).frame(width: 184)
-                MagpieTheme.line.frame(width: 0.5)
-            }
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    if !sidebar { sideToggle }
-                    if let bird = BrandIconLoader.trayBirdImage() { Image(nsImage: bird) }
-                    Text("Magpie Usage").fontWeight(.semibold)
-                    Spacer()
-                    if !sidebar {
-                        navButton("Providers", nil, active: providers) { providers = true }.fixedSize()
-                        PanelAction(symbol: "gearshape", title: "Settings") { providers = false }
-                    }
-                }.padding(.leading, sidebar ? 16 : 96).padding(.trailing, 12).frame(height: 50)
-                if providers {
-                    ProvidersView(model: model, editor: $editor)
-                } else {
-                    if !sidebar {
-                        HStack(spacing: 2) {
-                            ForEach(pages, id: \.self) { page in
-                                Button { section = page } label: {
-                                    Text(page.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.55)
-                                        .foregroundStyle(section == page ? MagpieTheme.fg : MagpieTheme.muted)
-                                        .padding(.horizontal, 7).frame(height: 22)
-                                        .background(section == page ? MagpieTheme.pill : .clear, in: RoundedRectangle(cornerRadius: 6))
-                                }.buttonStyle(MagpieButton(.tile))
-                            }
-                            Spacer()
-                        }.padding(.horizontal, 16).padding(.bottom, 8)
-                    }
-                    if section == "Allowances" { preview }
-                    EdgeScrollView {
-                        VStack(spacing: 8) {
-                            switch section {
-                            case "General": general
-                            case "Allowances": allowances
-                            default: about
-                            }
-                        }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 12)
-                    }.id(section)
-                }
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                if let bird = BrandIconLoader.trayBirdImage() { Image(nsImage: bird).accessibilityHidden(true) }
+                Text("Magpie Usage").fontWeight(.semibold)
+            }.frame(height: titleHeight)
+            Segments(options: Page.allCases, value: $section, title: { $0.rawValue }, fullWidth: true)
+                .padding(.horizontal, 16).padding(.bottom, 12)
+                .accessibilityLabel("Settings pages")
+            switch section {
+            case .providers: ProvidersView(model: model, editor: $editor)
+            case .general: page(general)
+            case .allowances:
+                preview
+                page(allowances)
+            case .about: page(about)
             }
         }
         .buttonStyle(.plain)
@@ -75,24 +41,15 @@ struct SettingsView: View {
                     Color.black.opacity(0.24).ignoresSafeArea()
                     ProviderEditor(model: model, initial: editor, close: { self.editor = nil }).id(editor.id)
                         .padding(.horizontal, 24).padding(.vertical, 16)
-                }.padding(.top, 50)
+                }.padding(.top, titleHeight)
             }
         }
     }
 
-    private var sideToggle: some View {
-        PanelAction(symbol: "sidebar.left", title: "Toggle sidebar") { sidebar.toggle() }
-    }
-
-    private func navButton(_ title: String, _ icon: String?, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                if let icon { Image(systemName: icon).frame(width: 16) }
-                Text(title)
-                Spacer(minLength: 0)
-            }.padding(.horizontal, 10).frame(height: icon == nil ? 26 : 30)
-                .background(active ? MagpieTheme.pill : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
-        }.buttonStyle(MagpieButton(.tile))
+    private func page(_ content: some View) -> some View {
+        EdgeScrollView {
+            content.padding(.horizontal, 16).padding(.bottom, 16)
+        }
     }
 
     private var preview: some View {
@@ -130,7 +87,7 @@ struct SettingsView: View {
             Preference("Allowance reads", "Choose when to refresh local usage and API balances.") { cadence }
             Divider()
             Preference("Providers", "Manage subscriptions and API keys on this Mac.") {
-                Button("Manage providers") { providers = true }.buttonStyle(MagpieButton(.secondary))
+                Button("Manage providers") { section = .providers }.buttonStyle(MagpieButton(.secondary))
             }
         }
     }
@@ -144,7 +101,7 @@ struct SettingsView: View {
         let visible = items.filter { model.config.hiddenMenuBarIDs?.contains($0.id) != true }
         return PreferenceList {
             Preference("Allowances in the menu bar", "Choose providers and drag their logos to change the order.") {
-                if items.isEmpty { Button("Add a provider") { providers = true }.buttonStyle(MagpieButton(.primary)) }
+                if items.isEmpty { Button("Add a provider") { section = .providers }.buttonStyle(MagpieButton(.primary)) }
                 else {
                     Menu {
                         ForEach(items) { item in
@@ -295,6 +252,7 @@ struct Segments<Value: Hashable>: View {
     let options: [Value]
     @Binding var value: Value
     let title: (Value) -> String
+    var fullWidth = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var slider
 
@@ -302,17 +260,23 @@ struct Segments<Value: Hashable>: View {
         HStack(spacing: 0) {
             ForEach(options, id: \.self) { option in
                 Button { value = option } label: {
-                    Text(title(option)).font(.system(size: 12)).foregroundStyle(value == option ? MagpieTheme.fg : MagpieTheme.muted)
-                        .padding(.horizontal, 10).frame(height: 22).contentShape(Rectangle())
+                    Text(title(option))
+                        .font(.system(size: fullWidth ? 13 : 12, weight: fullWidth ? .medium : .regular))
+                        .foregroundStyle(value == option ? MagpieTheme.fg : MagpieTheme.muted)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: fullWidth ? .infinity : nil)
+                        .frame(height: fullWidth ? 28 : 22).contentShape(Rectangle())
                         .background {
                             if value == option {
-                                RoundedRectangle(cornerRadius: 5).fill(MagpieTheme.tabSelection).shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                                RoundedRectangle(cornerRadius: fullWidth ? 6 : 5).fill(MagpieTheme.tabSelection)
+                                    .shadow(color: .black.opacity(0.12), radius: fullWidth ? 2 : 1, y: 1)
                                     .matchedGeometryEffect(id: "selection", in: slider)
                             }
                         }
                 }.buttonStyle(.plain).accessibilityAddTraits(value == option ? .isSelected : [])
             }
-        }.padding(2).background(MagpieTheme.tabTrack, in: RoundedRectangle(cornerRadius: 7))
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: value)
+        }.padding(fullWidth ? 3 : 2)
+            .background(MagpieTheme.tabTrack, in: RoundedRectangle(cornerRadius: fullWidth ? 9 : 7))
+            .animation(reduceMotion ? nil : fullWidth ? .smooth(duration: 0.22) : .easeOut(duration: 0.18), value: value)
     }
 }

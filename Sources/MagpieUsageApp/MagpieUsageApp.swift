@@ -224,7 +224,7 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: min(620, (NSScreen.main?.visibleFrame.height ?? 760) * 0.85)),
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: min(500, (NSScreen.main?.visibleFrame.height ?? 760) * 0.85)),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
@@ -235,11 +235,10 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.isMovableByWindowBackground = true
-        let hosting = NSHostingView(rootView: SettingsView(model: vm))
-        hosting.sizingOptions = []
+        let hosting = NSHostingView(rootView: SettingsView(model: vm).frame(minWidth: 540, minHeight: 380))
+        hosting.sizingOptions = [.minSize]
         hosting.safeAreaRegions = []
         window.contentView = hosting
-        window.contentMinSize = NSSize(width: 704, height: 410)
         window.center()
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)

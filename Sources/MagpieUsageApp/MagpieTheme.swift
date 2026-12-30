@@ -30,7 +30,7 @@ enum MagpieTheme {
     static let tooltipSolid  = dynamic(light: 0xFFFFFF, dark: 0x26262C, lightAlpha: 1.0, darkAlpha: 1.0)
     static let tooltipBorder = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.12, darkAlpha: 0.16)
 
-    // Settings window surfaces (sidebar frosted + quiet content pane)
+    // Settings window surfaces
     static let settingsCanvas = dynamic(light: 0xF4F4F6, dark: 0x1A1A1E)
     static let settingsCard   = dynamic(light: 0xFFFFFF, dark: 0x232327)
 
