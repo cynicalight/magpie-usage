@@ -111,7 +111,7 @@ public struct PacingSeries: Sendable, Equatable, Identifiable {
     }
 
     public var isOverPace: Bool {
-        currentUsedPercent > currentElapsedPercent + 2.0
+        currentUsedPercent - currentElapsedPercent > 1e-9
     }
 }
 
@@ -355,28 +355,19 @@ public struct UsageHistoryStore: Sendable {
 
         var result: [PacingSeries] = []
         var usedLabels: Set<String> = []
+        var usedKeys: Set<String> = []
 
         for snap in snapshots where snap.status == .ready {
             for win in snap.windows where !win.disabled {
-                guard let usedFrac = win.usedFraction else { continue }
-                let duration = win.windowDurationSeconds
-                    ?? QuotaWindow.inferDurationSeconds(windowHint: nil, id: win.id, title: win.title)
-                    ?? (5 * 3600)
-
-                let resetAt = win.resetAt
-                let windowStart: Date
-                let currentElapsed: Double
-                if let resetAt, resetAt.timeIntervalSince1970 > 86_400 {
-                    windowStart = resetAt.addingTimeInterval(-duration)
-                    currentElapsed = min(max(now.timeIntervalSince(windowStart) / duration, 0.0), 1.0) * 100.0
-                } else {
-                    // Fallback when reset time is not reported: place at a mid-window reference.
-                    windowStart = now.addingTimeInterval(-duration * 0.5)
-                    currentElapsed = 50.0
-                }
-                let currentUsed = usedFrac * 100.0
-
+                guard let usedFrac = win.usedFraction, let duration = win.windowDurationSeconds,
+                      let resetAt = win.resetAt, resetAt > now,
+                      let elapsed = win.elapsedFraction(at: now) else { continue }
+                let windowStart = resetAt.addingTimeInterval(-duration)
+                guard windowStart <= now else { continue }
+                let currentElapsed = elapsed * 100
+                let currentUsed = usedFrac * 100
                 let key = "\(snap.id)::\(win.id)"
+                guard usedKeys.insert(key).inserted else { continue }
                 var label = Self.canonicalShortLabel(
                     kind: snap.kind,
                     displayName: snap.displayName,
@@ -384,22 +375,23 @@ public struct UsageHistoryStore: Sendable {
                     windowShortLabel: win.shortLabel,
                     fallbackTitle: win.title
                 )
-                if usedLabels.contains(label.lowercased()) {
-                    label = "\(label) (\(win.id))"
+                let baseLabel = label
+                var ordinal = 1
+                while !usedLabels.insert(label.lowercased()).inserted {
+                    ordinal += 1
+                    label = "\(baseLabel) · \(ordinal)"
                 }
-                usedLabels.insert(label.lowercased())
 
                 var points: [PacingPoint] = [
                     PacingPoint(timestamp: windowStart, elapsedPercent: 0, usedPercent: 0)
                 ]
 
-                let inCycle = (byKey[key] ?? []).filter { sample in
-                    sample.timestamp >= windowStart && sample.timestamp <= now
-                }
-                for sample in inCycle {
+                for sample in byKey[key] ?? [] {
+                    guard sample.timestamp > windowStart, sample.timestamp <= now else { continue }
+                    if let reset = sample.resetAt, abs(reset.timeIntervalSince(resetAt)) >= 1 { continue }
                     let el = min(max(sample.timestamp.timeIntervalSince(windowStart) / duration, 0.0), 1.0) * 100.0
                     let us = min(max(100.0 - sample.value, 0.0), 100.0)
-                    if let last = points.last, abs(last.elapsedPercent - el) < 0.3 {
+                    if points.count > 1, let last = points.last, abs(last.elapsedPercent - el) < 0.3 {
                         points[points.count - 1] = PacingPoint(timestamp: sample.timestamp, elapsedPercent: el, usedPercent: us)
                     } else {
                         points.append(PacingPoint(timestamp: sample.timestamp, elapsedPercent: el, usedPercent: us))
@@ -408,7 +400,7 @@ public struct UsageHistoryStore: Sendable {
 
                 // Append/update current live reading so the curve always reaches `now`.
                 let livePoint = PacingPoint(timestamp: now, elapsedPercent: currentElapsed, usedPercent: currentUsed)
-                if let last = points.last, abs(last.elapsedPercent - currentElapsed) < 0.3 {
+                if let last = points.last, currentElapsed == 0 || (points.count > 1 && abs(last.elapsedPercent - currentElapsed) < 0.3) {
                     points[points.count - 1] = livePoint
                 } else {
                     points.append(livePoint)

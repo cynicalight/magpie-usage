@@ -2,384 +2,187 @@ import AppKit
 import MagpieUsageCore
 import SwiftUI
 
-private enum SettingsSection: String, CaseIterable, Identifiable {
+private enum SettingsSection: String, CaseIterable {
     case general = "General"
     case subscriptions = "Subscriptions"
     case apiKeys = "API Keys"
     case about = "About"
 
-    var id: String { rawValue }
-
-    var symbolName: String {
+    var symbol: String {
         switch self {
-        case .general: return "slider.horizontal.3"
-        case .subscriptions: return "chart.xyaxis.line"
-        case .apiKeys: return "key.fill"
-        case .about: return "info.circle"
+        case .general: "gearshape"
+        case .subscriptions: "chart.xyaxis.line"
+        case .apiKeys: "key"
+        case .about: "info.circle"
         }
     }
 }
 
-/// Modern macOS + `yetone/magpie` Settings window:
-/// Left frosted `NSVisualEffectView(.sidebar)` navigation rail + right quiet card-based content pane.
 struct SettingsView: View {
     @Bindable var model: UsageViewModel
-    @State private var selectedSection: SettingsSection = .general
-    @State private var hoveredSection: SettingsSection?
-    @State private var editingAccount: APIAccountConfig?
-    @State private var isCreatingNew = false
+    @State private var section: SettingsSection = .general
+    @State private var editing: APIAccountConfig?
+    @State private var deleting: APIAccountConfig?
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
-
-            Rectangle()
-                .fill(MagpieTheme.line)
-                .frame(width: 1)
-
-            contentPane
-        }
-        .frame(width: 660, height: 470)
-        .preferredColorScheme(preferredColorScheme)
-        .sheet(item: $editingAccount) { account in
-            APIAccountEditorSheet(
-                account: account,
-                isNew: isCreatingNew,
-                onSave: { updated in
-                    if let idx = model.config.apiAccounts.firstIndex(where: { $0.id == updated.id }) {
-                        model.config.apiAccounts[idx] = updated
-                    } else {
-                        model.config.apiAccounts.append(updated)
-                    }
-                    model.saveConfig()
-                    model.refreshAll()
-                    editingAccount = nil
-                },
-                onCancel: {
-                    editingAccount = nil
-                }
-            )
-        }
-    }
-
-    private var preferredColorScheme: ColorScheme? {
-        switch model.config.appearance {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
-    }
-
-    // MARK: - Left Frosted Sidebar (.sidebar)
-
-    private var sidebar: some View {
-        ZStack {
-            FrostedGlassView(material: .sidebar, blendingMode: .behindWindow)
-
-            VStack(alignment: .leading, spacing: 4) {
-                // Space for macOS traffic lights
-                Spacer().frame(height: 36)
-
-                HStack(spacing: 7) {
-                    Circle()
-                        .strokeBorder(MagpieTheme.accent, lineWidth: 2)
-                        .frame(width: 14, height: 14)
-                    Text("Magpie Usage")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(MagpieTheme.fg)
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-
-                ForEach(SettingsSection.allCases) { section in
-                    let isSelected = selectedSection == section
-                    let isHovered = hoveredSection == section
-                    Button {
-                        withAnimation(.snappy(duration: 0.14)) {
-                            selectedSection = section
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: section.symbolName)
-                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? MagpieTheme.accent : MagpieTheme.muted)
-                                .frame(width: 18)
-                            Text(section.rawValue)
-                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
-                                .foregroundStyle(isSelected ? MagpieTheme.fg : MagpieTheme.fg2)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6.5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7)
-                                .fill(isSelected ? MagpieTheme.sidebarActive : (isHovered ? MagpieTheme.sidebarHover : Color.clear))
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { hovering in
-                        hoveredSection = hovering ? section : (hoveredSection == section ? nil : hoveredSection)
-                    }
-                    .padding(.horizontal, 8)
-                }
-
-                Spacer()
-
-                Text("v0.3.0 · Read-only")
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(MagpieTheme.faint)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14)
+            List(SettingsSection.allCases, id: \.self, selection: $section) { item in
+                Label(item.rawValue, systemImage: item.symbol)
+                    .frame(minHeight: 26)
+                    .tag(item)
             }
-        }
-        .frame(width: 176)
-    }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .padding(.top, 42)
+            .frame(width: 184)
+            .background(FrostedGlassView(material: .sidebar))
 
-    // MARK: - Right Content Pane
-
-    private var contentPane: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Page header
-            HStack {
-                Text(selectedSection.rawValue)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(MagpieTheme.fg)
-                Spacer()
-                if selectedSection == .apiKeys {
-                    Menu {
-                        ForEach(ProviderKind.apiBalanceKinds) { kind in
-                            Button(kind.defaultDisplayName) {
-                                isCreatingNew = true
-                                editingAccount = APIAccountConfig(kind: kind)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text(section.rawValue).font(.title2.weight(.semibold))
+                    Spacer()
+                    if section == .apiKeys {
+                        Menu {
+                            ForEach(ProviderKind.apiBalanceKinds) { kind in
+                                Button(kind.defaultDisplayName) { editing = APIAccountConfig(kind: kind) }
                             }
+                        } label: {
+                            Label("Add Provider", systemImage: "plus")
                         }
-                    } label: {
-                        Label("Add Provider", systemImage: "plus")
-                            .font(.system(size: 12, weight: .medium))
+                        .fixedSize()
                     }
-                    .menuStyle(.borderedButton)
-                    .controlSize(.small)
                 }
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 22)
-            .padding(.bottom, 14)
+                .frame(height: 60)
+                .padding(.horizontal, 26)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
-                    switch selectedSection {
-                    case .general:
-                        generalContent
-                    case .subscriptions:
-                        subscriptionsContent
-                    case .apiKeys:
-                        apiKeysContent
-                    case .about:
-                        aboutContent
+                EdgeScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        switch section {
+                        case .general: general
+                        case .subscriptions: subscriptions
+                        case .apiKeys: accounts
+                        case .about: about
+                        }
                     }
+                    .frame(maxWidth: 660, alignment: .leading)
+                    .padding(.horizontal, 26)
+                    .padding(.bottom, 26)
+                    .frame(maxWidth: .infinity)
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, 22)
+                .id(section)
+            }
+            .background(MagpieTheme.settingsCanvas)
+        }
+        .sheet(item: $editing) { account in
+            APIAccountEditorSheet(account: account, isNew: !model.config.apiAccounts.contains { $0.id == account.id }) { updated in
+                if let index = model.config.apiAccounts.firstIndex(where: { $0.id == updated.id }) {
+                    model.config.apiAccounts[index] = updated
+                } else {
+                    model.config.apiAccounts.append(updated)
+                }
+                model.saveConfig()
+                if updated.isEnabled { model.refreshSingle(id: updated.id) }
+                editing = nil
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MagpieTheme.settingsCanvas)
+        .alert("Remove account?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { account in
+            Button("Remove", role: .destructive) {
+                model.config.apiAccounts.removeAll { $0.id == account.id }
+                model.saveConfig()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { account in
+            Text("This removes the saved key for \(account.effectiveDisplayName) from this Mac.")
+        }
     }
 
-    // MARK: - General
+    private func preference<T>(_ path: WritableKeyPath<AppConfig, T>) -> Binding<T> {
+        Binding(get: { model.config[keyPath: path] }, set: {
+            model.config[keyPath: path] = $0
+            model.saveConfig()
+        })
+    }
 
-    private var generalContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SettingsCardGroup(title: "Refresh & Menu Bar") {
-                SettingsRow(title: "Auto-Refresh Cadence", subtitle: "Conservative default avoids high-frequency polling") {
-                    Picker("", selection: Binding(
-                        get: { model.config.refreshIntervalMinutes },
-                        set: { model.config.refreshIntervalMinutes = $0; model.saveConfig() }
-                    )) {
-                        Text("Manual Only").tag(0)
-                        Text("Every 15 min").tag(15)
-                        Text("Every 30 min").tag(30)
-                        Text("Every 60 min").tag(60)
-                    }
-                    .labelsHidden()
-                    .frame(width: 145)
-                }
-
-                SettingsRow(title: "Quota Percentage Mode", subtitle: "Show remaining % or used % on cards & menu bar") {
-                    Picker("", selection: Binding(
-                        get: { model.config.percentageMode },
-                        set: { model.config.percentageMode = $0; model.saveConfig() }
-                    )) {
-                        ForEach(PercentageDisplayMode.allCases, id: \.self) { mode in
-                            Text(mode.label).tag(mode)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 145)
-                }
-
-                SettingsRow(title: "Menu Bar Percentage", subtitle: "Show compact number next to the ring gauge") {
-                    Toggle("", isOn: Binding(
-                        get: { model.config.showMenuBarPercentage },
-                        set: { model.config.showMenuBarPercentage = $0; model.saveConfig() }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
-                }
-
-                SettingsRow(title: "Appearance", subtitle: "Follow macOS or pin Light / Dark mode", isLast: true) {
-                    Picker("", selection: Binding(
-                        get: { model.config.appearance },
-                        set: { model.config.appearance = $0; model.saveConfig() }
-                    )) {
-                        ForEach(AppAppearance.allCases, id: \.self) { app in
-                            Text(app.label).tag(app)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 145)
+    @ViewBuilder private var general: some View {
+        SettingsGroup("Display & refresh") {
+            SettingsRow("Appearance") {
+                Picker("Appearance", selection: preference(\.appearance)) {
+                    ForEach(AppAppearance.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
             }
-
-            SettingsCardGroup(title: "Antigravity (agy) Compliance") {
-                SettingsRow(title: "Quota Source", subtitle: "Only official `agy usage --json` or passive statusLine") {
-                    Picker("", selection: Binding(
-                        get: { model.config.antigravitySourceMode },
-                        set: { model.config.antigravitySourceMode = $0; model.saveConfig() }
-                    )) {
-                        Text("Auto (CLI → statusLine)").tag(AntigravitySourceMode.auto)
-                        Text("CLI only").tag(AntigravitySourceMode.cliOnly)
-                        Text("Passive statusLine").tag(AntigravitySourceMode.statusLineOnly)
-                    }
-                    .labelsHidden()
-                    .frame(width: 170)
+            Divider()
+            SettingsRow("Refresh", "Manual mode checks once at launch.") {
+                Picker("Refresh", selection: preference(\.refreshIntervalMinutes)) {
+                    Text("Manual").tag(0)
+                    ForEach([15, 30, 60], id: \.self) { Text("Every \($0) minutes").tag($0) }
                 }
-
-                SettingsRow(title: "Custom agy Path", subtitle: "Optional override (leave blank for PATH / Homebrew)", isLast: true) {
-                    TextField("~/.local/bin/agy", text: Binding(
-                        get: { model.config.antigravityCLIPath },
-                        set: { model.config.antigravityCLIPath = $0; model.saveConfig() }
-                    ))
+            }
+            Divider()
+            SettingsRow("Quota display", "Applies to cards and the menu bar ring.") {
+                Picker("Quota display", selection: preference(\.percentageMode)) {
+                    ForEach(PercentageDisplayMode.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            }
+            Divider()
+            SettingsRow("Show percentage beside the ring") {
+                Toggle("Show percentage", isOn: preference(\.showMenuBarPercentage))
+            }
+        }
+        SettingsGroup("Antigravity") {
+            SettingsRow("Usage source", "Automatic tries agy usage --json first, then reads a local statusLine snapshot.") {
+                Picker("Usage source", selection: preference(\.antigravitySourceMode)) {
+                    Text("Automatic").tag(AntigravitySourceMode.auto)
+                    Text("CLI only").tag(AntigravitySourceMode.cliOnly)
+                    Text("statusLine only").tag(AntigravitySourceMode.statusLineOnly)
+                }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Path to agy").fontWeight(.medium)
+                TextField("Leave blank to find agy automatically", text: preference(\.antigravityCLIPath), axis: .vertical)
                     .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .frame(width: 170)
+                    .accessibilityLabel("Path to agy")
+            }
+            .padding(.vertical, 12)
+            .disabled(model.config.antigravitySourceMode == .statusLineOnly)
+        }
+    }
+
+    private var subscriptions: some View {
+        SettingsGroup("Local subscriptions") {
+            ForEach(ProviderKind.subscriptionKinds) { kind in
+                if kind != ProviderKind.subscriptionKinds.first { Divider() }
+                SettingsRow(kind.defaultDisplayName, kind == .antigravity ? "Official agy CLI (1.5.22 or later) or passive statusLine." : "Read-only via CodexBar CLI.", icon: kind) {
+                    Toggle(kind.defaultDisplayName, isOn: Binding(get: {
+                        model.config.enabledSubscriptions.contains(kind)
+                    }, set: { enabled in
+                        if enabled { model.config.enabledSubscriptions.append(kind) }
+                        else { model.config.enabledSubscriptions.removeAll { $0 == kind } }
+                        model.saveConfig()
+                    }))
                 }
             }
         }
     }
 
-    // MARK: - Subscriptions
-
-    private var subscriptionsContent: some View {
-        SettingsCardGroup(title: "Read-Only Local CLI Monitors") {
-            let kinds = ProviderKind.subscriptionKinds
-            ForEach(Array(kinds.enumerated()), id: \.element.id) { idx, kind in
-                SettingsRow(
-                    title: kind.defaultDisplayName,
-                    subtitle: subscriptionSubtitle(for: kind),
-                    leadingIcon: kind,
-                    isLast: idx == kinds.count - 1
-                ) {
-                    Toggle("", isOn: Binding(
-                        get: { model.config.enabledSubscriptions.contains(kind) },
-                        set: { enabled in
-                            if enabled {
-                                if !model.config.enabledSubscriptions.contains(kind) {
-                                    model.config.enabledSubscriptions.append(kind)
-                                }
-                            } else {
-                                model.config.enabledSubscriptions.removeAll { $0 == kind }
-                            }
-                            model.saveConfig()
-                        }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .labelsHidden()
-                }
-            }
-        }
-    }
-
-    private func subscriptionSubtitle(for kind: ProviderKind) -> String {
-        switch kind {
-        case .antigravity: return "Official `agy usage --json` (v1.5.22+) or passive statusLine"
-        case .codex: return "Read-only local Codex / codexbar CLI quota"
-        case .claudeCode: return "Read-only local Claude Code / codexbar CLI quota"
-        case .geminiCLI: return "Read-only local Gemini CLI / codexbar CLI quota"
-        default: return ""
-        }
-    }
-
-    // MARK: - API Keys
-
-    private var apiKeysContent: some View {
-        Group {
-            if model.config.apiAccounts.isEmpty {
-                VStack(spacing: 10) {
-                    HStack(spacing: 12) {
-                        ForEach([ProviderKind.openRouter, .deepSeek, .siliconFlow, .moonshot, .miniMax, .customRelay], id: \.self) { kind in
-                            ProviderBrandIconView(kind: kind, size: 20)
-                        }
-                    }
-                    Text("No API Balance Accounts Yet")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(MagpieTheme.fg)
-                    Text("Click \"Add Provider\" above to monitor OpenRouter, DeepSeek, SiliconFlow, Moonshot/Kimi, MiniMax, OpenAI Admin, Anthropic Admin, or OneAPI/NewAPI relays.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(MagpieTheme.muted)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 24)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 36)
-                .background(
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(MagpieTheme.settingsCard)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10)
-                                .strokeBorder(MagpieTheme.line, lineWidth: 1)
-                        )
-                )
-            } else {
-                SettingsCardGroup(title: "Configured Accounts") {
-                    ForEach(Array(model.config.apiAccounts.enumerated()), id: \.element.id) { idx, account in
-                        SettingsRow(
-                            title: account.effectiveDisplayName,
-                            subtitle: "\(account.kind.defaultDisplayName) · \(account.maskedKey)",
-                            leadingIcon: account.kind,
-                            isLast: idx == model.config.apiAccounts.count - 1
-                        ) {
-                            HStack(spacing: 8) {
-                                Toggle("", isOn: Binding(
-                                    get: { account.isEnabled },
-                                    set: { val in
-                                        if let i = model.config.apiAccounts.firstIndex(where: { $0.id == account.id }) {
-                                            model.config.apiAccounts[i].isEnabled = val
-                                            model.saveConfig()
-                                        }
-                                    }
-                                ))
-                                .toggleStyle(.switch)
-                                .controlSize(.small)
-                                .labelsHidden()
-
-                                Button("Edit") {
-                                    isCreatingNew = false
-                                    editingAccount = account
-                                }
-                                .controlSize(.small)
-
-                                Button(role: .destructive) {
-                                    model.config.apiAccounts.removeAll { $0.id == account.id }
-                                    model.saveConfig()
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .font(.system(size: 11))
-                                }
-                                .buttonStyle(.borderless)
-                            }
+    @ViewBuilder private var accounts: some View {
+        if model.config.apiAccounts.isEmpty {
+            ContentUnavailableView("No API keys", systemImage: "key", description: Text("Choose Add Provider to track a balance or spending. Keys stay on this Mac."))
+                .padding(.vertical, 64)
+        } else {
+            SettingsGroup("Accounts") {
+                ForEach(model.config.apiAccounts) { account in
+                    if account.id != model.config.apiAccounts.first?.id { Divider() }
+                    SettingsRow(account.effectiveDisplayName, "\(account.kind.defaultDisplayName) · \(account.maskedKey)", icon: account.kind) {
+                        HStack(spacing: 12) {
+                            Button("Edit") { editing = account }
+                            Button("Remove", systemImage: "trash", role: .destructive) { deleting = account }
+                                .labelStyle(.iconOnly).buttonStyle(.borderless).help("Remove account")
+                            Toggle(account.effectiveDisplayName, isOn: Binding(get: { account.isEnabled }, set: { enabled in
+                                guard let i = model.config.apiAccounts.firstIndex(where: { $0.id == account.id }) else { return }
+                                model.config.apiAccounts[i].isEnabled = enabled
+                                model.saveConfig()
+                            }))
                         }
                     }
                 }
@@ -387,177 +190,115 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - About
-
-    private var aboutContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SettingsCardGroup(title: "Open Source & Credits") {
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Magpie Usage is a pure read-only macOS menu bar monitor for AI subscription quotas and API balances. Zero proxy gateway, zero config rewriting, zero telemetry.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(MagpieTheme.fg2)
-                    Divider().overlay(MagpieTheme.lineSoft)
-                    Text("• Licensed under the MIT License.")
-                    Text("• Menu bar panel, pacing curve & card styling inspired by yetone/magpie.")
-                    Text("• Antigravity (`agy`) compliant CLI strategy & provider references inspired by steipete/CodexBar.")
-                }
-                .font(.system(size: 11.5))
-                .foregroundStyle(MagpieTheme.muted)
-                .padding(12)
+    @ViewBuilder private var about: some View {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        SettingsGroup("Magpie Usage" + (version.map { " · \($0)" } ?? "")) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Read-only quota and balance monitoring. No proxy, agent configuration changes or telemetry.")
+                Text("MIT License · Interface inspired by [yetone/magpie](https://github.com/yetone/magpie). Provider integrations reference [steipete/CodexBar](https://github.com/steipete/CodexBar).")
+                    .foregroundStyle(.secondary)
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 14)
+        }
+        SettingsGroup("On this Mac") {
+            fileRow("Configuration and API keys", model.configStore.fileURL)
+            Divider()
+            fileRow("Usage history", model.historyStore.fileURL)
+        }
+    }
 
-            SettingsCardGroup(title: "Local Storage (0600)") {
-                SettingsRow(title: "Config JSON", subtitle: model.configStore.fileURL.path) {
-                    Button("Reveal") {
-                        NSWorkspace.shared.activateFileViewerSelecting([model.configStore.fileURL])
-                    }
-                    .controlSize(.small)
-                }
-                SettingsRow(title: "History JSONL", subtitle: model.historyStore.fileURL.path, isLast: true) {
-                    Button("Reveal") {
-                        NSWorkspace.shared.activateFileViewerSelecting([model.historyStore.fileURL])
-                    }
-                    .controlSize(.small)
-                }
-            }
+    private func fileRow(_ title: String, _ url: URL) -> some View {
+        SettingsRow(title, (url.path as NSString).abbreviatingWithTildeInPath) {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         }
     }
 }
 
-// MARK: - Reusable Magpie-Style Settings Card Components
-
-private struct SettingsCardGroup<Content: View>: View {
+private struct SettingsGroup<Content: View>: View {
     let title: String
-    @ViewBuilder let content: Content
+    let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title.uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .tracking(0.5)
-                .foregroundStyle(MagpieTheme.faint)
-                .padding(.horizontal, 4)
-
-            VStack(spacing: 0) {
-                content
-            }
-            .background(
-                RoundedRectangle(cornerRadius: 10)
-                    .fill(MagpieTheme.settingsCard)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(MagpieTheme.line, lineWidth: 1)
-                    )
-            )
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline).padding(.leading, 2)
+            VStack(alignment: .leading, spacing: 0) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(MagpieTheme.line, lineWidth: 0.5))
         }
     }
 }
 
 private struct SettingsRow<Control: View>: View {
     let title: String
-    let subtitle: String
-    var leadingIcon: ProviderKind? = nil
-    var isLast: Bool = false
-    @ViewBuilder let control: Control
+    let detail: String?
+    let icon: ProviderKind?
+    let control: Control
+
+    init(_ title: String, _ detail: String? = nil, icon: ProviderKind? = nil, @ViewBuilder control: () -> Control) {
+        self.title = title
+        self.detail = detail
+        self.icon = icon
+        self.control = control()
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                if let icon = leadingIcon {
-                    ProviderBrandIconView(kind: icon, size: 18)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(MagpieTheme.fg)
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(MagpieTheme.muted)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                Spacer(minLength: 10)
-                control
+        HStack(spacing: 14) {
+            if let icon { ProviderBrandIconView(kind: icon, size: 24) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).fontWeight(.medium)
+                if let detail { Text(detail).font(.callout).foregroundStyle(.secondary) }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-
-            if !isLast {
-                Divider()
-                    .overlay(MagpieTheme.lineSoft)
-                    .padding(.leading, leadingIcon != nil ? 40 : 12)
-            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            control.labelsHidden().toggleStyle(.switch).frame(width: 168, alignment: .trailing)
         }
+        .padding(.vertical, 12)
     }
 }
 
-// MARK: - API Account Editor Sheet
-
 private struct APIAccountEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
     @State var account: APIAccountConfig
     let isNew: Bool
     let onSave: (APIAccountConfig) -> Void
-    let onCancel: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                ProviderBrandIconView(kind: account.kind, size: 18)
-                Text(isNew ? "Add \(account.kind.defaultDisplayName)" : "Edit \(account.kind.defaultDisplayName)")
-                    .font(.system(size: 14, weight: .semibold))
-                Spacer()
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 10) {
+                ProviderBrandIconView(kind: account.kind, size: 24)
+                Text((isNew ? "Add " : "Edit ") + account.kind.defaultDisplayName).font(.title3.bold())
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 12) {
-                labeledField("Display Name") {
-                    TextField(account.kind.defaultDisplayName, text: $account.name)
-                        .textFieldStyle(.roundedBorder)
-                }
-                labeledField("API Key / Access Token") {
-                    SecureField("sk-...", text: $account.apiKey)
-                        .textFieldStyle(.roundedBorder)
-                }
-                labeledField("Base URL") {
-                    TextField(account.kind.defaultBaseURL ?? "https://...", text: $account.baseURL)
-                        .textFieldStyle(.roundedBorder)
-                }
-                if account.kind == .customRelay {
-                    labeledField("User ID (optional, NewAPI / OneAPI)") {
-                        TextField("e.g. 1234", text: $account.userID)
-                            .textFieldStyle(.roundedBorder)
-                    }
-                }
+            field("Display name") { TextField(account.kind.defaultDisplayName, text: $account.name, axis: .vertical) }
+            field("API key or access token") { SecureField("Required", text: $account.apiKey) }
+            field("Base URL") { TextField(account.kind.defaultBaseURL ?? "https://", text: $account.baseURL, axis: .vertical) }
+            if account.kind == .customRelay {
+                field("User ID (optional for NewAPI and OneAPI)") { TextField("User ID", text: $account.userID) }
             }
-            .padding(18)
-
-            Divider()
-
             HStack {
                 Spacer()
-                Button("Cancel", action: onCancel)
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    onSave(account)
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(account.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") { onSave(account) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(account.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(14)
         }
-        .frame(width: 420)
+        .textFieldStyle(.roundedBorder)
+        .padding(24)
+        .frame(width: 456)
     }
 
-    private func labeledField<F: View>(_ label: String, @ViewBuilder field: () -> F) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(MagpieTheme.fg2)
-            field()
+    private func field<F: View>(_ label: String, @ViewBuilder input: () -> F) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.callout.weight(.medium))
+            input().accessibilityLabel(label)
         }
     }
 }

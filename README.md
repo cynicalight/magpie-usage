@@ -6,11 +6,11 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 
 ## Highlights
 
-- **Native macOS Menu Bar App**: Pure Swift 6 + SwiftUI + AppKit (`NSStatusItem` + frosted `NSPopover`), ~2.2 MB Apple Silicon binary, `LSUIElement = true` (no Dock icon), automatic macOS Light / Dark mode adaptation.
-- **Magpie-Inspired Visual Polish (1:1 Recreation)**:
-  - `440pt` frosted `NSVisualEffectView` tray panel (`#f2f2f5` light / `#1b1c20` dark) with crisp `10pt` provider cards, hover highlights, and hairline borders.
-  - **Smooth Usage Curve Chart** (`.quota-curve` / `.led-chart`): Fritsch–Carlson monotone cubic spline (`curveMonotoneX`), gradient area fill, dashed grid & "now" guide, `24h / 7d / 30d` range pills, interactive hover crosshair + frosted tooltip, click-to-expand height, and local JSONL history persistence (`~/.config/magpie-usage/history/snapshots.jsonl`).
-  - **Real Vector Brand Icons**: Crisp bundled vector PDF brand logos for all 12 providers (Antigravity, Codex, Claude Code, Gemini, OpenRouter, DeepSeek, SiliconFlow, Moonshot/Kimi, MiniMax, OpenAI, Anthropic, NewAPI/OneAPI) with automatic Light/Dark template tinting for monochrome marks, plus Magpie's bird silhouette menu bar template icon.
+- **Native macOS menu bar app**: Swift 6, SwiftUI, AppKit and Swift Charts. No Dock icon. Choose System, Light or Dark in General.
+- **Quick panel**:
+  - Click the ring to open a frosted 440 pt panel. The optional percentage follows the remaining/used setting.
+  - **Quota pacing**: X shows elapsed cycle time; Y always shows quota used. Above the dashed diagonal means faster than even pace. Hover to inspect the nearest reading or expand to compare rates. Only active windows with a known duration and reset are plotted. Local history lives in `~/.config/magpie-usage/history/snapshots.jsonl`.
+  - Bundled PDF brand icons for all 12 providers, with light/dark template tinting for monochrome marks.
   - Segmented filter bar (`All` · `Subscriptions` · `Balances`), quick `LEFT / USED` toggle pill, quiet summary strip, tabular-nums percentages/balances/reset countdowns, and `4pt` rounded semantic quota progress bars.
 - **Strictly Compliant Antigravity (`agy`) Monitoring**:
   - Uses **only** the official, unmodified `agy` CLI (`>= 1.5.22`) read-only command `agy usage --json`, or an opt-in passive `statusLine` JSON snapshot.
@@ -65,7 +65,7 @@ Package.swift
 │   ├── APIBalanceClient.swift        # Ephemeral, cookie-free HTTPS GET client
 │   └── ConfigStore.swift             # Local ~/.config/magpie-usage/config.json (0600)
 ├── Sources/MagpieUsageApp/           # Native macOS SwiftUI + AppKit menu bar UI
-│   ├── MagpieUsageApp.swift          # NSStatusItem + NSPopover + Settings NSWindow
+│   ├── MagpieUsageApp.swift          # NSStatusItem + NSPanel + Settings NSWindow
 │   ├── MagpieTheme.swift             # Magpie light/dark adaptive design tokens
 │   ├── UsageViewModel.swift          # Concurrent refresh & conservative auto-refresh scheduler
 │   ├── QuickPanelView.swift          # Frosted Magpie-style menu bar panel & quota cards

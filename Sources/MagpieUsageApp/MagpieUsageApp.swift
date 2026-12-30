@@ -45,8 +45,18 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
             self?.applyStatusBarState(state)
         }
 
+        applyAppearance(vm.config.appearance)
+        vm.onAppearanceChange = { [weak self] in self?.applyAppearance($0) }
         buildFrostedPanel(viewModel: vm)
         vm.refreshAll()
+    }
+
+    private func applyAppearance(_ mode: AppAppearance) {
+        switch mode {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 
     // MARK: - Frosted Glass Tray Panel (behindWindow NSVisualEffectView)
@@ -69,11 +79,12 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         p.hidesOnDeactivate = false
 
         let effectView = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight))
-        effectView.material = .popover
+        effectView.material = .underWindowBackground
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 12
+        effectView.layer?.cornerRadius = 16
+        effectView.layer?.cornerCurve = .continuous
         effectView.layer?.masksToBounds = true
         effectView.autoresizingMask = [.width, .height]
 
@@ -83,6 +94,7 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
             onQuit: { NSApplication.shared.terminate(nil) }
         )
         let hostingView = NSHostingView(rootView: rootView)
+        hostingView.sizingOptions = []
         hostingView.frame = effectView.bounds
         hostingView.autoresizingMask = [.width, .height]
         hostingView.wantsLayer = true
@@ -105,18 +117,18 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
     private func showPanel() {
         guard let panel, let button = statusItem?.button, let buttonWindow = button.window else { return }
 
-        // Compute ideal height up to 560pt.
-        let panelWidth: CGFloat = 440
-        let idealHeight = min(max(panel.contentView?.fittingSize.height ?? 520, 320), 560)
+        let panelWidth = panel.frame.width
         let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
 
         let screenFrame = buttonWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var x = round(buttonRect.midX - panelWidth / 2)
         x = max(screenFrame.minX + 8, min(x, screenFrame.maxX - panelWidth - 8))
-        let y = round(buttonRect.minY - idealHeight - 6)
+        let top = min(buttonRect.minY, screenFrame.maxY) - 6
+        let idealHeight = min(600, top - screenFrame.minY - 8)
+        let y = round(top - idealHeight)
 
         panel.setFrame(NSRect(x: x, y: y, width: panelWidth, height: idealHeight), display: true)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.makeKeyAndOrderFront(nil)
 
         installDismissMonitors()
@@ -160,12 +172,11 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
         guard let button = statusItem?.button else { return }
         button.image = Self.makeRingGaugeImage(fraction: state.ringFraction, severity: state.severity)
         if let label = state.label, !label.isEmpty {
-            let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-            button.attributedTitle = NSAttributedString(
-                string: " \(label)",
-                attributes: [.font: font]
-            )
+            button.imagePosition = .imageLeading
+            button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            button.title = label
         } else {
+            button.imagePosition = .imageOnly
             button.title = ""
         }
     }
@@ -179,7 +190,7 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
 
         let image = NSImage(size: size, flipped: false) { rect in
             let center = NSPoint(x: rect.midX, y: rect.midY)
-            let radius: CGFloat = 6.2
+            let radius: CGFloat = 7
             let lineWidth: CGFloat = 2.0
 
             let trackColor: NSColor
@@ -194,15 +205,17 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
             }
 
             // Full subtle circular track
-            let trackPath = NSBezierPath()
-            trackPath.appendArc(withCenter: center, radius: radius, startAngle: 0, endAngle: 360, clockwise: false)
+            let trackPath = NSBezierPath(ovalIn: rect.insetBy(dx: 2, dy: 2))
             trackPath.lineWidth = lineWidth
             trackColor.setStroke()
             trackPath.stroke()
 
             if let fraction {
                 let clamped = min(max(fraction, 0.0), 1.0)
-                if clamped > 0.005 {
+                if clamped == 1 {
+                    arcColor.setStroke()
+                    trackPath.stroke()
+                } else if clamped > 0 {
                     let startAngle: CGFloat = 90.0
                     let endAngle: CGFloat = startAngle - CGFloat(clamped * 360.0)
                     let arcPath = NSBezierPath()
@@ -214,7 +227,7 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
                         clockwise: true
                     )
                     arcPath.lineWidth = lineWidth
-                    arcPath.lineCapStyle = .round
+                    arcPath.lineCapStyle = clamped > 0.95 || clamped < 0.05 ? .butt : .round
                     arcColor.setStroke()
                     arcPath.stroke()
                 }
@@ -239,24 +252,31 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
 
         if let window = settingsWindow {
             window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
 
-        let hosting = NSHostingController(rootView: SettingsView(model: vm))
-        let window = NSWindow(contentViewController: hosting)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 548),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
         window.title = "Magpie Usage Settings"
-        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.titlebarSeparatorStyle = .none
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isOpaque = false
         window.backgroundColor = .clear
         window.isMovableByWindowBackground = true
-        window.setContentSize(NSSize(width: 660, height: 470))
+        let hosting = NSHostingView(rootView: SettingsView(model: vm))
+        hosting.sizingOptions = []
+        hosting.safeAreaRegions = []
+        window.contentView = hosting
+        window.contentMinSize = NSSize(width: 704, height: 410)
         window.center()
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         self.settingsWindow = window
     }
 }

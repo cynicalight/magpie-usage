@@ -38,7 +38,11 @@ enum BrandIconLoader {
         }
     }
 
+    @MainActor private static var images: [ProviderKind: NSImage] = [:]
+
+    @MainActor
     static func nsImage(for kind: ProviderKind) -> NSImage? {
+        if let cached = images[kind] { return cached }
         let spec = resourceSpec(for: kind)
         guard let url = iconURL(named: spec.fileName),
               let image = NSImage(contentsOf: url)
@@ -46,6 +50,7 @@ enum BrandIconLoader {
             return nil
         }
         image.isTemplate = spec.isTemplate
+        images[kind] = image
         return image
     }
 

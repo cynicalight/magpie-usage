@@ -442,6 +442,25 @@ final class MagpieUsageCoreTests: XCTestCase {
         XCTAssertEqual(Set(windows.map(\.title)).count, 4)
     }
 
+    func testPacingRequiresKnownCycleAndSeparatesOverlappingLabels() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = UsageHistoryStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        func window(_ id: String, _ remaining: Double, reset: Double? = 9000) -> QuotaWindow {
+            QuotaWindow(id: id, title: "Session", shortLabel: "Session", remainingFraction: remaining,
+                        resetAt: reset.map { now.addingTimeInterval($0) }, windowDurationSeconds: 18000)
+        }
+        let snapshot = ProviderSnapshot(id: "sub", kind: .codex, displayName: "Codex", status: .ready, windows: [
+            window("a", 0.5), window("a", 0.5), window("b", 0.499), window("c", 1, reset: 17999),
+            window("expired", 0, reset: -1), window("unknown", 0, reset: nil)
+        ])
+        let series = store.queryPacingSeries(snapshots: [snapshot], now: now)
+        XCTAssertEqual(series.map(\.id), ["sub::a", "sub::b", "sub::c"])
+        XCTAssertEqual(Set(series.map(\.label)).count, 3)
+        XCTAssertEqual(series.map(\.isOverPace), [false, true, false])
+        XCTAssertEqual(series.last?.points.first?.elapsedPercent, 0)
+        XCTAssertEqual(series.last?.points.last?.elapsedPercent ?? 0, 100 / 18000.0, accuracy: 0.0001)
+    }
+
     func testPacingCurveSeriesCalculation() throws {
         let tmpDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("magpie-pacing-test-\(UUID().uuidString)")

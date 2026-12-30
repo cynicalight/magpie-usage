@@ -17,10 +17,10 @@ enum MagpieTheme {
     }
 
     // True frosted-glass tray panel surfaces (never opaque — lets NSVisualEffectView shine through!)
-    static let panelTint     = dynamic(light: 0xFFFFFF, dark: 0x1B1C20, lightAlpha: 0.14, darkAlpha: 0.24)
+    static let panelTint     = dynamic(light: 0xF2F2F5, dark: 0x1B1C20, lightAlpha: 0.08, darkAlpha: 0.12)
     static let panelRim      = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.14)
-    static let card          = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.56, darkAlpha: 0.08)
-    static let cardHover     = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.72, darkAlpha: 0.12)
+    static let card          = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.38, darkAlpha: 0.075)
+    static let cardHover     = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.50, darkAlpha: 0.11)
     static let cardSub       = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.42, darkAlpha: 0.05)
     static let cardBorder    = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.11)
 
@@ -31,13 +31,9 @@ enum MagpieTheme {
     // Settings window surfaces (sidebar frosted + quiet content pane)
     static let settingsCanvas = dynamic(light: 0xF4F4F6, dark: 0x1A1A1E)
     static let settingsCard   = dynamic(light: 0xFFFFFF, dark: 0x232327)
-    static let sidebarActive  = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.12)
-    static let sidebarHover   = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.045, darkAlpha: 0.06)
 
     static let pill          = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.09)
     static let pillHover     = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.14)
-    static let segTrack      = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.07, darkAlpha: 0.07)
-    static let segThumb      = dynamic(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.86, darkAlpha: 0.18)
     static let line          = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.09, darkAlpha: 0.10)
     static let lineSoft      = dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.06, darkAlpha: 0.06)
 

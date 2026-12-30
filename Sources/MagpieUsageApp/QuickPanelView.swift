@@ -2,13 +2,12 @@ import AppKit
 import MagpieUsageCore
 import SwiftUI
 
-/// True frosted-glass 440pt tray Quick Panel matching `yetone/magpie`'s `body.panel` + `.pq-card`.
-/// Sits directly on top of the panel's `NSVisualEffectView(.popover, .behindWindow)` with zero opaque backing.
 struct QuickPanelView: View {
     @Bindable var model: UsageViewModel
     let onOpenSettings: () -> Void
     let onQuit: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoverRefresh = false
     @State private var hoverSettings = false
     @State private var hoverMode = false
@@ -25,7 +24,7 @@ struct QuickPanelView: View {
                 .fill(MagpieTheme.line)
                 .frame(height: 0.5)
 
-            ScrollView(.vertical, showsIndicators: false) {
+            EdgeScrollView {
                 LazyVStack(spacing: 9) {
                     if model.selectedFilter != .balances {
                         UsageCurveChartView(pacingSeries: model.pacingSeries)
@@ -46,7 +45,7 @@ struct QuickPanelView: View {
                                 isRefreshing: model.refreshingIDs.contains(snapshot.id),
                                 copiedHint: model.copiedHint,
                                 onToggleCollapse: {
-                                    withAnimation(.snappy(duration: 0.16)) {
+                                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
                                         model.toggleCollapse(snapshot.id)
                                     }
                                 },
@@ -58,7 +57,7 @@ struct QuickPanelView: View {
                 }
                 .padding(12)
             }
-            .frame(minHeight: 220, maxHeight: 468)
+            .id(model.selectedFilter)
 
             Rectangle()
                 .fill(MagpieTheme.line)
@@ -69,18 +68,9 @@ struct QuickPanelView: View {
         .frame(width: 440)
         .background(MagpieTheme.panelTint)
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 16)
                 .strokeBorder(MagpieTheme.panelRim, lineWidth: 0.5)
         )
-        .preferredColorScheme(preferredColorScheme)
-    }
-
-    private var preferredColorScheme: ColorScheme? {
-        switch model.config.appearance {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
     }
 
     // MARK: - Top Header Bar
@@ -98,7 +88,9 @@ struct QuickPanelView: View {
             }
 
             if let updated = model.lastRefreshAt {
-                Text(UsageFormatters.formatRelativeAge(from: updated))
+                TimelineView(.periodic(from: updated, by: 15)) { time in
+                    Text(UsageFormatters.formatRelativeAge(from: updated, now: time.date))
+                }
                     .font(.system(size: 10.5))
                     .foregroundStyle(MagpieTheme.faint)
                     .monospacedDigit()
@@ -108,9 +100,7 @@ struct QuickPanelView: View {
 
             // Quick Left / Used pill toggle (Magpie `.pq-mode`)
             Button {
-                withAnimation(.snappy(duration: 0.15)) {
-                    model.togglePercentageMode()
-                }
+                model.togglePercentageMode()
             } label: {
                 Text(model.config.percentageMode == .remaining ? "LEFT" : "USED")
                     .font(.system(size: 9.5, weight: .semibold))
@@ -133,9 +123,9 @@ struct QuickPanelView: View {
                     .foregroundStyle(model.isRefreshing ? MagpieTheme.accent : (hoverRefresh ? MagpieTheme.fg : MagpieTheme.fg2))
                     .rotationEffect(.degrees(model.isRefreshing ? 360 : 0))
                     .animation(
-                        model.isRefreshing
+                        model.isRefreshing && !reduceMotion
                             ? .linear(duration: 0.85).repeatForever(autoreverses: false)
-                            : .default,
+                            : nil,
                         value: model.isRefreshing
                     )
                     .frame(width: 24, height: 24)
@@ -170,33 +160,13 @@ struct QuickPanelView: View {
     // MARK: - Segmented Control (.seg)
 
     private var segmentedBar: some View {
-        HStack(spacing: 2) {
+        Picker("Providers", selection: $model.selectedFilter) {
             ForEach(PanelFilter.allCases) { tab in
-                let isSelected = model.selectedFilter == tab
-                Button {
-                    withAnimation(.snappy(duration: 0.16)) {
-                        model.selectedFilter = tab
-                    }
-                } label: {
-                    Text(tab.rawValue)
-                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? MagpieTheme.fg : MagpieTheme.muted)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(isSelected ? MagpieTheme.segThumb : Color.clear)
-                                .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: 1.5, y: 0.5)
-                        )
-                }
-                .buttonStyle(.plain)
+                Text(tab.rawValue).tag(tab)
             }
         }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(MagpieTheme.segTrack)
-        )
+        .pickerStyle(.segmented)
+        .labelsHidden()
     }
 
     // MARK: - Summary Strip (.quota-all.pq-all)
@@ -275,20 +245,12 @@ struct QuickPanelView: View {
             let cadenceText = model.config.refreshIntervalMinutes == 0
                 ? "Manual refresh"
                 : "Auto \(model.config.refreshIntervalMinutes)m"
-            Text("\(model.snapshots.count) providers · \(cadenceText)")
+            let count = model.filteredSnapshots.count
+            Text("\(count) \(count == 1 ? "provider" : "providers") · \(cadenceText)")
                 .font(.system(size: 10.5))
                 .foregroundStyle(MagpieTheme.faint)
 
             Spacer()
-
-            Button("Settings…", action: onOpenSettings)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(MagpieTheme.fg2)
-                .buttonStyle(.plain)
-
-            Text("·")
-                .font(.system(size: 11))
-                .foregroundStyle(MagpieTheme.faint)
 
             Button("Quit", action: onQuit)
                 .font(.system(size: 11.5, weight: .medium))
@@ -346,6 +308,7 @@ private struct ProviderCardView: View {
     let onRefresh: () -> Void
     let onCopyCommand: (String) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     var body: some View {
@@ -371,12 +334,13 @@ private struct ProviderCardView: View {
 
     private var cardHeader: some View {
         HStack(spacing: 7) {
-            ProviderBrandIconView(kind: snapshot.kind, size: 17)
+            ProviderBrandIconView(kind: snapshot.kind, size: 20)
+                .accessibilityHidden(true)
 
             Text(snapshot.displayName)
-                .font(.system(size: 12.5, weight: .semibold))
+                .font(.headline)
                 .foregroundStyle(MagpieTheme.fg)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
 
             if let badge = snapshot.badgeText, !badge.isEmpty {
                 Text(badge)
@@ -385,7 +349,7 @@ private struct ProviderCardView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
                     .background(Capsule().fill(MagpieTheme.pill))
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 4)
@@ -403,24 +367,25 @@ private struct ProviderCardView: View {
                     .foregroundStyle(isRefreshing ? MagpieTheme.accent : MagpieTheme.muted)
                     .rotationEffect(.degrees(isRefreshing ? 360 : 0))
                     .animation(
-                        isRefreshing
+                        isRefreshing && !reduceMotion
                             ? .linear(duration: 0.85).repeatForever(autoreverses: false)
-                            : .default,
+                            : nil,
                         value: isRefreshing
                     )
-                    .frame(width: 18, height: 18)
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
-            .opacity(isHovered || isRefreshing ? 1 : 0.25)
+            .opacity(isHovered || isRefreshing ? 1 : 0.7)
             .help("Refresh \(snapshot.displayName)")
 
             Button(action: onToggleCollapse) {
                 Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(MagpieTheme.faint)
-                    .frame(width: 18, height: 18)
+                    .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
+            .help(isCollapsed ? "Expand provider" : "Collapse provider")
         }
     }
 
@@ -509,7 +474,9 @@ private struct ProviderCardView: View {
                 if !snapshot.windows.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(snapshot.windows) { window in
-                            QuotaWindowRowView(window: window, percentageMode: percentageMode)
+                            TimelineView(.everyMinute) { time in
+                                QuotaWindowRowView(window: window, percentageMode: percentageMode, now: time.date)
+                            }
                         }
                     }
                 }
@@ -523,6 +490,7 @@ private struct ProviderCardView: View {
 private struct QuotaWindowRowView: View {
     let window: QuotaWindow
     let percentageMode: PercentageDisplayMode
+    let now: Date
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -530,18 +498,19 @@ private struct QuotaWindowRowView: View {
                 Text(window.title)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(MagpieTheme.fg)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
 
-                if let sub = window.subtitle, !sub.isEmpty {
+                if let sub = window.subtitle, !sub.isEmpty, !window.title.localizedCaseInsensitiveContains(sub) {
                     Text(sub)
                         .font(.system(size: 10.5))
                         .foregroundStyle(MagpieTheme.faint)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 4)
 
                 Text(percentageLabel)
+                    .fixedSize()
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(window.severity == .healthy ? MagpieTheme.fg : MagpieTheme.barColor(for: window.severity))
                     .monospacedDigit()
@@ -550,15 +519,14 @@ private struct QuotaWindowRowView: View {
             // Crisp 4pt Magpie progress track + .q-elapsed tick
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(MagpieTheme.pill)
+                    Capsule().fill(MagpieTheme.pill).frame(height: 4)
                     if let fill = barFillFraction {
                         RoundedRectangle(cornerRadius: 2)
                             .fill(MagpieTheme.barColor(for: window.severity))
-                            .frame(width: max(fill > 0 ? 3 : 0, geo.size.width * fill))
+                            .frame(width: max(fill > 0 ? 3 : 0, geo.size.width * fill), height: 4)
                     }
                     // Magpie `.q-elapsed` vertical time-elapsed tick
-                    if let elapsed = window.elapsedFraction() {
+                    if let elapsed = window.elapsedFraction(at: now) {
                         let tickFraction = percentageMode == .remaining ? (1.0 - elapsed) : elapsed
                         Rectangle()
                             .fill(MagpieTheme.muted.opacity(0.8))
@@ -567,7 +535,7 @@ private struct QuotaWindowRowView: View {
                     }
                 }
             }
-            .frame(height: 6)
+            .frame(height: 8)
 
             HStack(spacing: 6) {
                 if let resetLine = resetCaption {
@@ -576,7 +544,7 @@ private struct QuotaWindowRowView: View {
                         .foregroundStyle(MagpieTheme.faint)
                         .monospacedDigit()
                 }
-                if let pace = window.paceRatio(), pace > 1.05 {
+                if let pace = window.paceRatio(at: now), pace > 1.05 {
                     Text(String(format: "· %.1f× pace", pace))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(MagpieTheme.amber)
@@ -610,12 +578,10 @@ private struct QuotaWindowRowView: View {
     }
 
     private var resetCaption: String? {
-        if let resetAt = window.resetAt {
-            let countdown = UsageFormatters.formatResetCountdown(to: resetAt)
-            if let clock = UsageFormatters.formatResetClock(resetAt) {
-                return "Resets in \(countdown) · \(clock)"
-            }
-            return "Resets in \(countdown)"
+        if let resetAt = window.resetAt, resetAt.timeIntervalSince1970 > 86_400 {
+            let countdown = UsageFormatters.formatResetCountdown(to: resetAt, now: now)
+            guard let clock = UsageFormatters.formatResetClock(resetAt, now: now) else { return countdown }
+            return "Resets in \(countdown) · \(clock)"
         }
         if let desc = window.resetDescription, !desc.isEmpty {
             return desc

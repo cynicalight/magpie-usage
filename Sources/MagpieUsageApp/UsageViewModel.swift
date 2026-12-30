@@ -20,7 +20,13 @@ struct StatusBarDisplayState: Equatable {
 @MainActor
 @Observable
 final class UsageViewModel {
-    var config: AppConfig
+    var config: AppConfig {
+        didSet {
+            if oldValue.appearance != config.appearance {
+                onAppearanceChange?(config.appearance)
+            }
+        }
+    }
     var snapshots: [ProviderSnapshot] = []
     var pacingSeries: [PacingSeries] = []
     var isRefreshing: Bool = false
@@ -35,6 +41,7 @@ final class UsageViewModel {
     private let apiClient = APIBalanceClient()
     private var autoRefreshTask: Task<Void, Never>?
     var onStatusBarUpdate: (@MainActor (StatusBarDisplayState) -> Void)?
+    var onAppearanceChange: (@MainActor (AppAppearance) -> Void)?
 
     init(
         configStore: ConfigStore = ConfigStore(),
