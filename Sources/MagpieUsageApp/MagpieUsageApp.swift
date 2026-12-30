@@ -46,6 +46,11 @@ final class MagpieUsageAppMain: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+            ?? Bundle.module.url(forResource: "icon_512x512@2x", withExtension: "png", subdirectory: "Resources/AppIcon.iconset")
+        if let iconURL, let icon = NSImage(contentsOf: iconURL) {
+            NSApp.applicationIconImage = icon
+        }
         let vm = UsageViewModel()
         self.viewModel = vm
 

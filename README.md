@@ -80,5 +80,6 @@ Package.swift
 ## License & Acknowledgments
 
 - **License**: Released under the [MIT License](LICENSE).
+- **App icon**: The ten PNGs in `Sources/MagpieUsageApp/Resources/AppIcon.iconset` are the original macOS tiles extracted with `iconutil` from [`yetone/magpie`’s official icon](https://github.com/yetone/magpie/blob/fe47af5ce1f2f94c3c304fea131c9490cc1be8f3/build/darwin/magpie.icns) (MIT, copyright © 2026 yetone).
 - **UI and icons**: The menu bar layout and glyph processing adapt [`yetone/magpie`’s tray renderer](https://github.com/yetone/magpie/blob/3ff573d5/internal/gui/trayimage_darwin.go). The quick panel and bundled provider marks reference its [UI assets](https://github.com/yetone/magpie/tree/3ff573d5/internal/gui/assets) (MIT, copyright © 2026 yetone). Brand marks belong to their respective owners.
 - **Antigravity Compliance & Provider References**: The compliant `agy usage --json` + passive `statusLine` strategy and provider endpoint adaptations are inspired by [`steipete/CodexBar`](https://github.com/steipete/CodexBar).

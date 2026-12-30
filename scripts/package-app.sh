@@ -34,10 +34,16 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
+iconutil -c icns "$ROOT_DIR/Sources/MagpieUsageApp/Resources/AppIcon.iconset" \
+  -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
+
 # Bundle SwiftPM resource bundle so Bundle.module resolves icons inside .app
 RES_BUNDLE="$BUILD_DIR/${APP_NAME}_MagpieUsageApp.bundle"
 if [[ -d "$RES_BUNDLE" ]]; then
   cp -R "$RES_BUNDLE" "$APP_BUNDLE/Contents/Resources/"
+  # The installed app reads the compiled ICNS, not the SwiftPM development tiles.
+  rm -rf "$APP_BUNDLE/Contents/Resources/$(basename "$RES_BUNDLE")/Contents/Resources/Resources/AppIcon.iconset"
 fi
 # Also mirror Icons directly under Contents/Resources/Icons for Bundle.main fallback
 if [[ -d "$ROOT_DIR/Sources/MagpieUsageApp/Resources/Icons" ]]; then
@@ -53,6 +59,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>${APP_NAME}</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>${BUNDLE_ID}</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -66,7 +74,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -88,5 +96,8 @@ if [[ "$INSTALL_TO_APPS" == "true" ]]; then
   echo "==> Installing to /Applications/${APP_NAME}.app..."
   rm -rf "/Applications/${APP_NAME}.app"
   cp -R "$APP_BUNDLE" "/Applications/${APP_NAME}.app"
+  touch "/Applications/${APP_NAME}.app"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+    -f "/Applications/${APP_NAME}.app"
   echo "==> Installed: /Applications/${APP_NAME}.app"
 fi

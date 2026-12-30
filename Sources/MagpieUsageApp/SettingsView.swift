@@ -167,8 +167,13 @@ struct SettingsView: View {
 
     private var about: some View {
         PreferenceList {
-            Preference("Magpie Usage", "Read-only usage and balance monitoring. No gateway or telemetry.") {
-                Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+            HStack(spacing: 0) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable().frame(width: 56, height: 56).accessibilityHidden(true)
+                    .padding(.leading, 12).padding(.vertical, 8)
+                Preference("Magpie Usage", "Read-only usage and balance monitoring. No gateway or telemetry.") {
+                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                }
             }
             Divider()
             file("Configuration and API keys", model.configStore.fileURL)
