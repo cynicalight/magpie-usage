@@ -47,7 +47,8 @@ enum MagpieTheme {
 
     // Semantic tokens
     static let accent        = dynamic(light: 0x4F46E5, dark: 0xA5B4FC)
-    static let accentSoft    = accent.opacity(0.10)
+    static let accentInk     = dynamic(light: 0xFFFFFF, dark: 0x14142A)
+    static let red           = dynamic(light: 0xC13232, dark: 0xF28B82)
     static let green         = dynamic(light: 0x189A58, dark: 0x6FD99B)
     static let amber         = dynamic(light: 0xB45309, dark: 0xF2B544)
 
@@ -80,25 +81,19 @@ struct PanelAction: View {
     let symbol: String
     let title: String
     var busy = false
-    var size: CGFloat = 28
+    var size: CGFloat = 26
     let action: () -> Void
-    @State private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size * 0.48, weight: .medium))
-                .foregroundStyle(busy ? MagpieTheme.accent : (hovered ? MagpieTheme.fg : MagpieTheme.fg2))
                 .rotationEffect(.degrees(busy && !reduceMotion ? 360 : 0))
                 .animation(busy && !reduceMotion ? .linear(duration: 0.85).repeatForever(autoreverses: false) : nil, value: busy)
                 .frame(width: size, height: size)
-                .background(hovered ? MagpieTheme.accentSoft : .clear, in: Circle())
-                .contentShape(Circle())
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovered)
         }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
+        .buttonStyle(MagpieButton(.icon))
         .disabled(busy)
         .accessibilityLabel(title)
         .help(title)

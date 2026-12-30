@@ -21,13 +21,13 @@ struct ProvidersView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 if adding {
-                    Button("‹  Back to added  \(entries.count)") { toggleCatalog() }.buttonStyle(.plain).keyboardShortcut("[", modifiers: .command)
+                    Button("‹  Back to added  \(entries.count)") { toggleCatalog() }.buttonStyle(MagpieButton(.ghost)).keyboardShortcut("[", modifiers: .command)
                 }
                 Spacer(minLength: 0)
                 TextField(adding ? "Find a vendor" : "Find a provider", text: $query).textFieldStyle(.plain).editorInput().frame(width: 160)
                 if !adding {
                     PanelAction(symbol: masked ? "eye.slash" : "eye", title: "Mask accounts") { masked.toggle() }
-                    Button("Add a provider") { toggleCatalog() }.buttonStyle(.borderedProminent).controlSize(.small)
+                    Button("Add a provider") { toggleCatalog() }.buttonStyle(MagpieButton(.primary))
                 }
             }.padding(.horizontal, 16)
             EdgeScrollView {
@@ -62,7 +62,7 @@ struct ProvidersView: View {
                     Text("TURNED OFF").tracking(0.6)
                     Text("\(off.count)").foregroundStyle(.secondary)
                 }.font(.system(size: 11, weight: .semibold)).padding(.vertical, 5)
-            }.buttonStyle(.plain)
+            }.buttonStyle(MagpieButton(.ghost))
             if showOff || !query.isEmpty { list(off) }
         }
     }
@@ -85,14 +85,13 @@ struct ProvidersView: View {
                                 .font(.system(size: 11)).foregroundStyle(MagpieTheme.fg2).padding(.horizontal, 7).frame(height: 20)
                                 .background(MagpieTheme.pill, in: Capsule())
                         }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(MagpieButton(.tile))
                     Toggle(item.effectiveDisplayName, isOn: Binding(get: { item.isEnabled }, set: { enabled in
                         var updated = item
                         updated.isEnabled = enabled
                         model.saveProvider(updated)
-                    })).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                    Button { editor = item } label: { Image(systemName: "chevron.right").font(.system(size: 11)) }
-                        .buttonStyle(.plain).accessibilityLabel("Edit \(item.effectiveDisplayName)")
+                    })).toggleStyle(MagpieToggle())
+                    PanelAction(symbol: "chevron.right", title: "Edit \(item.effectiveDisplayName)", size: 22) { editor = item }
                 }.padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 7).frame(minHeight: 48)
                 .contentShape(Rectangle())
                 .dropDestination(for: String.self) { ids, _ in
@@ -140,19 +139,11 @@ struct ProvidersView: View {
                                 Spacer(minLength: 0)
                                 if !existing.isEmpty { Circle().fill(MagpieTheme.green).frame(width: 6, height: 6).accessibilityLabel("Added") }
                             }.frame(height: 34).padding(.horizontal, 8).contentShape(Rectangle())
-                        }.buttonStyle(CatalogButtonStyle())
+                        }.buttonStyle(MagpieButton(.tile))
                     }
                 }
             }
         }
-    }
-}
-
-private struct CatalogButtonStyle: ButtonStyle {
-    @State private var hovered = false
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.background(hovered || configuration.isPressed ? MagpieTheme.pill : .clear, in: RoundedRectangle(cornerRadius: 8))
-            .onHover { hovered = $0 }
     }
 }
 
@@ -177,8 +168,8 @@ struct ProviderEditor: View {
     @State private var source: AntigravitySourceMode
     @State private var path: String
     @State private var reveal = false
-    @State private var remove = false
-    @State private var discard = false
+    private enum Confirmation { case remove, discard }
+    @State private var confirmation: Confirmation?
     @State private var bodyHeight: CGFloat = 200
     @FocusState private var keyFocused: Bool
 
@@ -201,39 +192,49 @@ struct ProviderEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Button(new ? "‹  Add a provider" : "‹  Providers", action: cancel).buttonStyle(.plain).foregroundStyle(MagpieTheme.muted)
+                Button(new ? "‹  Add a provider" : "‹  Providers", action: cancel)
+                    .buttonStyle(MagpieButton(.ghost)).padding(.leading, -7).disabled(confirmation != nil)
                 ProviderBrandIconView(kind: draft.kind, size: 20)
                 Text(initial.effectiveDisplayName).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Toggle("Enabled", isOn: $draft.isEnabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                Toggle("Enabled", isOn: $draft.isEnabled).toggleStyle(MagpieToggle()).disabled(confirmation != nil)
             }.padding(.horizontal, 18).frame(minHeight: 48)
             Divider()
-            EdgeScrollView {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 10) {
-                    if api { apiFields } else { subscriptionFields }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 14)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = ceil($0) }
-            }.frame(maxHeight: bodyHeight)
+            if let confirmation {
+                Text(confirmation == .remove ? "Remove \(initial.effectiveDisplayName) and its saved API key from this Mac?" : "Discard unsaved changes?")
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(18)
+            } else {
+                EdgeScrollView {
+                    Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 10) {
+                        if api { apiFields } else { subscriptionFields }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 14)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bodyHeight = ceil($0) }
+                }.frame(maxHeight: bodyHeight)
+            }
             Divider()
             HStack(spacing: 10) {
-                if api && !new { Button("Remove…", role: .destructive) { remove = true }.buttonStyle(.plain) }
-                Spacer()
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button(new ? "Add" : "Save", action: save).keyboardShortcut(.defaultAction).disabled(!valid)
+                if let confirmation {
+                    Spacer()
+                    Button(confirmation == .remove ? "Cancel" : "Keep editing") { self.confirmation = nil }
+                        .buttonStyle(MagpieButton(.secondary)).keyboardShortcut(.cancelAction)
+                    Button(confirmation == .remove ? "Remove" : "Discard", role: .destructive,
+                           action: confirmation == .remove ? delete : close)
+                        .buttonStyle(MagpieButton(.danger))
+                } else {
+                    if api && !new {
+                        Button("Remove…", role: .destructive) { confirmation = .remove }.buttonStyle(MagpieButton(.danger))
+                    }
+                    Spacer()
+                    Button("Cancel", action: cancel).buttonStyle(MagpieButton(.secondary)).keyboardShortcut(.cancelAction)
+                    Button(new ? "Add" : "Save", action: save)
+                        .buttonStyle(MagpieButton(.primary)).keyboardShortcut(.defaultAction).disabled(!valid)
+                }
             }.padding(.horizontal, 18).frame(height: 48)
-        }.frame(maxWidth: 600).font(.system(size: 13)).foregroundStyle(MagpieTheme.fg)
+        }.buttonStyle(.plain).frame(maxWidth: 600).font(.system(size: 13)).foregroundStyle(MagpieTheme.fg)
             .background(MagpieTheme.settingsCard).clipShape(RoundedRectangle(cornerRadius: 14))
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(MagpieTheme.line, lineWidth: 1).allowsHitTesting(false))
             .shadow(color: .black.opacity(0.24), radius: 24, y: 12)
             .onAppear { keyFocused = new }
-            .alert("Remove \(initial.effectiveDisplayName)?", isPresented: $remove) {
-                Button("Cancel", role: .cancel) {}
-                Button("Remove", role: .destructive, action: delete)
-            } message: { Text("The saved API key will be removed from this Mac.") }
-            .alert("Discard unsaved changes?", isPresented: $discard) {
-                Button("Keep editing", role: .cancel) {}
-                Button("Discard", role: .destructive, action: close)
-            }
     }
 
     @ViewBuilder private var apiFields: some View {
@@ -277,7 +278,7 @@ struct ProviderEditor: View {
     }
 
     private func cancel() {
-        if draft != initial || path != model.config.antigravityCLIPath || source != model.config.antigravitySourceMode { discard = true }
+        if draft != initial || path != model.config.antigravityCLIPath || source != model.config.antigravitySourceMode { confirmation = .discard }
         else { close() }
     }
 

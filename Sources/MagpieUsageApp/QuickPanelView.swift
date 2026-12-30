@@ -38,6 +38,7 @@ struct QuickPanelView: View {
                 Button("Open the main window", action: onOpenSettings)
                 Button("Quit", action: onQuit).keyboardShortcut("q")
             }
+            .buttonStyle(MagpieButton(.ghost))
             .font(.system(size: 12)).foregroundStyle(MagpieTheme.muted)
             .padding(.leading, 14).padding(.trailing, 12).frame(height: 33)
         }
@@ -71,7 +72,7 @@ struct QuickPanelView: View {
         let fold = empty > 0 && empty < visible.count
         let show = model.config.panelShowEmpty == true
         if model.snapshots.isEmpty {
-            Button("Add a provider", action: onOpenSettings).foregroundStyle(MagpieTheme.accent)
+            Button("Add a provider", action: onOpenSettings).buttonStyle(MagpieButton(.primary))
         } else {
             ForEach(groups(fold && !show ? visible.filter { !$0.exhausted } : visible)) { group in
                 VStack(alignment: .leading, spacing: 8) {
@@ -163,8 +164,8 @@ struct OrderHandle: View {
                 return .handled
             }
             .contextMenu {
-                Button("Move up") { move(-1) }
-                Button("Move down") { move(1) }
+                Button("Move up") { move(-1) }.buttonStyle(.plain)
+                Button("Move down") { move(1) }.buttonStyle(.plain)
             }
             .accessibilityLabel("Arrange \(item.displayName)")
             .accessibilityAdjustableAction { move($0 == .increment ? -1 : 1) }

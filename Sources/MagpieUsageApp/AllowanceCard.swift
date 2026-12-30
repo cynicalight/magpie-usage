@@ -42,13 +42,13 @@ struct AllowanceCard: View {
             .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(MagpieTheme.lineSoft, lineWidth: 1).allowsHitTesting(false))
             .onHover { hovering = $0 }
             .contextMenu {
-                Button("Refresh \(snapshot.displayName)") { model.refreshSingle(id: snapshot.id) }.disabled(busy)
+                Button("Refresh \(snapshot.displayName)") { model.refreshSingle(id: snapshot.id) }.buttonStyle(.plain).disabled(busy)
                 Button("Copy summary") {
                     let values = windows.map { $0.title + ": " + UsageFormatters.formatPercentage($0.share(mode)) }
                     let amount = snapshot.balance.map { UsageFormatters.formatCurrency(amount: $0.primaryAmount, currency: $0.currency) }
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(([snapshot.displayName] + values + [amount].compactMap { $0 }).joined(separator: "\n"), forType: .string)
-                }
+                }.buttonStyle(.plain)
             }
         }
     }

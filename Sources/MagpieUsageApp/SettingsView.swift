@@ -48,7 +48,7 @@ struct SettingsView: View {
                                         .foregroundStyle(section == page ? MagpieTheme.fg : MagpieTheme.muted)
                                         .padding(.horizontal, 7).frame(height: 22)
                                         .background(section == page ? MagpieTheme.pill : .clear, in: RoundedRectangle(cornerRadius: 6))
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(MagpieButton(.tile))
                             }
                             Spacer()
                         }.padding(.horizontal, 16).padding(.bottom, 8)
@@ -66,6 +66,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .buttonStyle(.plain)
         .background(MagpieTheme.settingsCanvas).foregroundStyle(MagpieTheme.fg).font(.system(size: 13))
         .disabled(editor != nil)
         .overlay {
@@ -91,7 +92,7 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }.padding(.horizontal, 10).frame(height: icon == nil ? 26 : 30)
                 .background(active ? MagpieTheme.pill : .clear, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(MagpieButton(.tile))
     }
 
     private var preview: some View {
@@ -129,7 +130,7 @@ struct SettingsView: View {
             Preference("Allowance reads", "Choose when to refresh local usage and API balances.") { cadence }
             Divider()
             Preference("Providers", "Manage subscriptions and API keys on this Mac.") {
-                Button("Manage providers") { providers = true }.buttonStyle(.link)
+                Button("Manage providers") { providers = true }.buttonStyle(MagpieButton(.secondary))
             }
         }
     }
@@ -143,21 +144,21 @@ struct SettingsView: View {
         let visible = items.filter { model.config.hiddenMenuBarIDs?.contains($0.id) != true }
         return PreferenceList {
             Preference("Allowances in the menu bar", "Choose providers and drag their logos to change the order.") {
-                if items.isEmpty { Button("Add a provider") { providers = true }.buttonStyle(.link) }
+                if items.isEmpty { Button("Add a provider") { providers = true }.buttonStyle(MagpieButton(.primary)) }
                 else {
                     Menu {
                         ForEach(items) { item in
                             Toggle(item.displayName, isOn: visibleBinding(item.id))
                         }
-                    } label: { Text(visible.isEmpty ? "Off" : "\(visible.count) shown") }
-                    .fixedSize()
+                    } label: { Label(visible.isEmpty ? "Off" : "\(visible.count) shown", systemImage: "chevron.down").labelStyle(.titleAndIcon) }
+                    .modifier(MagpieMenuTrigger())
                 }
             }
             ForEach(items) { item in
                 Divider()
                 HStack(spacing: 9) {
                     OrderHandle(model: model, item: item, order: \.menuBarOrder)
-                    Toggle(item.displayName, isOn: visibleBinding(item.id)).toggleStyle(.checkbox)
+                    Toggle(item.displayName, isOn: visibleBinding(item.id)).toggleStyle(MagpieToggle(checkbox: true))
                     Spacer(minLength: 4)
                     if item.windows.count > 1 && visibleBinding(item.id).wrappedValue && model.config.showMenuBarPercentage {
                         windowPicker(item)
@@ -223,7 +224,7 @@ struct SettingsView: View {
         let all = Set(item.windows.map(\.id))
         let selected = item.selectedWindows(in: model.config) ?? all
         return Menu {
-            Button("All windows") { model.config.menuBarWindows?[item.id] = nil; model.saveConfig() }
+            Button("All windows") { model.config.menuBarWindows?[item.id] = nil; model.saveConfig() }.buttonStyle(.plain)
             Divider()
             ForEach(item.windows) { window in
                 Toggle(window.title, isOn: Binding(get: {
@@ -237,8 +238,8 @@ struct SettingsView: View {
                 }))
             }
         } label: {
-            Text(selected == all ? "All windows" : "\(selected.intersection(all).count) of \(all.count) windows")
-        }.fixedSize().help("Menu bar windows")
+            Label(selected == all ? "All windows" : "\(selected.intersection(all).count) of \(all.count) windows", systemImage: "chevron.down").labelStyle(.titleAndIcon)
+        }.modifier(MagpieMenuTrigger()).help("Menu bar windows")
     }
 
     private var about: some View {
