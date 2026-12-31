@@ -19,7 +19,7 @@ public enum AppAppearance: String, Codable, Sendable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .system: return "System"
+        case .system: return "Follow System"
         case .light: return "Light"
         case .dark: return "Dark"
         }

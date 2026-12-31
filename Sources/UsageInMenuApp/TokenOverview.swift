@@ -28,20 +28,20 @@ struct TokenOverview: View {
             HStack(spacing: 6) {
                 ForEach(periods.indices, id: \.self) { i in
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(["1 day", "1 week", "1 month", "1 year"][i]).font(.callout).foregroundStyle(.secondary)
+                        Text(["1 day", "1 week", "1 month", "1 year"][i]).font(.callout).foregroundStyle(MagpieTheme.panelLabel)
                         let n = totals[i].values.reduce(0, +)
                         Text(compact(n)).font(.system(size: 19, weight: .semibold)).help(n.formatted())
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             HStack {
-                Text("Share by reporting source").foregroundStyle(.secondary)
+                Text("Share by reporting source").foregroundStyle(MagpieTheme.panelLabel)
                 Spacer()
                 tabs(["1D", "1W", "1M", "1Y"], selection: $range)
             }.padding(.top, 8)
             share(totals[range])
             HStack {
-                Text("Token activity").foregroundStyle(.secondary)
+                Text("Token activity").foregroundStyle(MagpieTheme.panelLabel)
                 Spacer()
                 tabs(["Daily", "Weekly", "Cumulative"], selection: $mode)
             }.padding(.top, 9)
@@ -76,7 +76,9 @@ struct TokenOverview: View {
                             Text(percent).fixedSize()
                             Color.clear
                         }.fontWeight(.semibold).frame(width: width, height: 44)
-                            .glassEffect(.clear.tint(tone(source).opacity(0.48)), in: RoundedRectangle(cornerRadius: 4))
+                            .foregroundStyle(MagpieTheme.fg)
+                            .background(tone(source).opacity(0.26), in: RoundedRectangle(cornerRadius: 4))
+                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 4))
                             .help(title + " · " + counts[source, default: 0].formatted())
                     }
                 }.clipShape(RoundedRectangle(cornerRadius: 14))
@@ -106,6 +108,7 @@ private struct ActivityGrid: View {
     let cells: [Int64]
     let maximum: Int64
     @State private var hover: Int?
+    @Environment(\.colorScheme) private var scheme
 
     init(history: TokenHistory, today: Date, mode: Int) {
         self.today = today
@@ -132,6 +135,7 @@ private struct ActivityGrid: View {
             let pitch = proxy.size.width / 53
             let side = pitch - 2
             VStack(spacing: 6) {
+                let cellInk = scheme == .dark ? Color(white: 0.97) : Color(white: 0.11)
                 Canvas { context, _ in
                     for column in 0..<53 {
                         for row in 0..<7 {
@@ -141,7 +145,7 @@ private struct ActivityGrid: View {
                             let intensity = mode == 0 ? sqrt(value) : (ceil(value * 7) >= Double(7 - row) ? 0.86 : 0)
                             let rect = CGRect(x: CGFloat(column) * pitch, y: CGFloat(row) * pitch, width: side, height: side)
                             let path = Path(roundedRect: rect, cornerRadius: 1.65)
-                            context.fill(path, with: .color(.primary.opacity(0.09 + intensity * 0.88)))
+                            context.fill(path, with: .color(cellInk.opacity(0.12 + intensity * 0.86)))
                             if hover == index { context.stroke(path, with: .color(.primary), lineWidth: 1) }
                         }
                     }
@@ -162,7 +166,7 @@ private struct ActivityGrid: View {
                         }
                     }
                 }
-            }.font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+            }.font(.system(size: 10, weight: .medium)).foregroundStyle(MagpieTheme.panelLabel)
         }.frame(height: 90).onChange(of: mode) { hover = nil }
     }
 }

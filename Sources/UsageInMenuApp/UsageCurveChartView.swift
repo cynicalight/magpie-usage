@@ -103,6 +103,7 @@ struct UsageCurveChartView: View {
     private func ticks(position: AxisMarkPosition, title: String) -> some AxisContent {
         AxisMarks(position: position, values: [0.0, 50.0, 100.0]) { value in
             AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
+                .foregroundStyle(MagpieTheme.fg.opacity(0.28))
             if let percent = value.as(Double.self) {
                 AxisValueLabel(centered: false, anchor: title == "elapsed" ? .top : .trailing, collisionResolution: .disabled) {
                     Text(percent == 50 ? "50% \(title)" : "\(Int(percent))%")

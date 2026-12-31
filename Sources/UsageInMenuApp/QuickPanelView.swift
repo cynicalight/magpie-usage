@@ -4,7 +4,7 @@ import UsageInMenuCore
 extension View {
     func panelTile() -> some View {
         let shape = RoundedRectangle(cornerRadius: 17, style: .continuous)
-        return self.background { shape.fill(.primary.opacity(0.025)).glassEffect(.clear, in: shape) }
+        return self.background { shape.fill(MagpieTheme.panelSurface).glassEffect(.regular, in: shape) }
             .overlay(shape.strokeBorder(MagpieTheme.panelRim, lineWidth: 0.6).allowsHitTesting(false))
     }
 }
@@ -14,7 +14,7 @@ struct QuickPanelView: View {
     let onClose: () -> Void
     let onOpenSettings: () -> Void
     @State private var selected: String?
-    @Environment(\.colorScheme) private var scheme
+    @State private var clippedEdges: Edge.Set = []
 
     var body: some View {
         let available = model.ordered(by: model.config.panelOrder).filter(\.showInPanel)
@@ -50,6 +50,24 @@ struct QuickPanelView: View {
                         }
                     }.padding(.horizontal, 2)
                 }.scrollIndicators(.hidden).defaultScrollAnchor(.trailing, for: .alignment).frame(height: 34)
+                .onScrollGeometryChange(for: Edge.Set.self) { geometry in
+                    guard geometry.contentSize.width > geometry.containerSize.width + 0.5 else { return [] }
+                    var edges: Edge.Set = []
+                    if geometry.visibleRect.minX > 0.5 { edges.insert(.leading) }
+                    if geometry.visibleRect.maxX < geometry.contentSize.width - 0.5 { edges.insert(.trailing) }
+                    return edges
+                } action: { _, edges in clippedEdges = edges }
+                .mask {
+                    HStack(spacing: 0) {
+                        if clippedEdges.contains(.leading) {
+                            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 26)
+                        }
+                        Color.black
+                        if clippedEdges.contains(.trailing) {
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 30)
+                        }
+                    }
+                }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -71,10 +89,8 @@ struct QuickPanelView: View {
             }
         }
         .padding(14).font(.system(size: 13.5, weight: .medium)).buttonStyle(.plain)
-        .background {
-            MagpieTheme.panelShape.fill(scheme == .dark ? .black.opacity(0.38) : .white.opacity(0.47))
-                .glassEffect(.clear, in: MagpieTheme.panelShape)
-        }
+        .foregroundStyle(MagpieTheme.fg)
+        .background(MagpieTheme.panelTint)
         .clipShape(MagpieTheme.panelShape)
         .contextMenu {
             Button(model.config.percentageMode == .remaining ? "Show used" : "Show remaining", action: model.togglePercentageMode)
@@ -134,7 +150,7 @@ struct QuickPanelView: View {
                 Spacer(minLength: 2)
                 if model.refreshingIDs.contains(item.id) { ProgressView().controlSize(.small) }
                 else {
-                    Text("Temporarily unavailable — hover for details").font(.callout).foregroundStyle(.secondary).fixedSize()
+                    Text("Temporarily unavailable — hover for details").font(.callout).foregroundStyle(MagpieTheme.panelLabel).fixedSize()
                     Button { model.refreshSingle(id: item.id) } label: { Image(systemName: "arrow.clockwise") }.help("Refresh")
                 }
             }.padding(.horizontal, 8).help(item.failureReason)

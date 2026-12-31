@@ -6,7 +6,7 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 
 ## Highlights
 
-- **Native macOS menu bar app**: Swift 6, SwiftUI, AppKit and Swift Charts. No Dock icon. Choose System, Light or Dark in General.
+- **Native macOS menu bar app**: Swift 6, SwiftUI, AppKit and Swift Charts. No Dock icon. Choose Follow System, Light or Dark in General to update both the panel and the main window.
 - **Quick panel**:
   - Click the menu bar item to open Overview. Drag quota cards to reorder, pin the panel to keep it open or choose a provider for details. Right-click for display and visibility settings.
   - Token totals, source shares and activity use only local Claude Code project logs, Codex session rollouts and Antigravity CLI planner token counters. No conversations are uploaded. Missing reports are not estimated.

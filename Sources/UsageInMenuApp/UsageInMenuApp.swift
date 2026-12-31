@@ -5,6 +5,47 @@ import SwiftUI
 final class GlassTrayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    func install(_ root: QuickPanelView) {
+        let bounds = NSRect(origin: .zero, size: contentRect(forFrameRect: frame).size)
+        let frost = NSVisualEffectView(frame: bounds)
+        frost.material = .popover
+        frost.blendingMode = .behindWindow
+        frost.state = .active
+        frost.autoresizingMask = [.width, .height]
+        frost.wantsLayer = true
+        frost.layer?.cornerRadius = MagpieTheme.panelRadius
+        frost.layer?.cornerCurve = .continuous
+        frost.layer?.masksToBounds = true
+
+        // WindowServer draws the behind-window blur separately from the clipped view hierarchy.
+        let inset = MagpieTheme.panelRadius * 2
+        let size = NSSize(width: inset * 2 + 1, height: inset * 2 + 1)
+        let path = MagpieTheme.panelShape.path(in: CGRect(origin: .zero, size: size)).cgPath
+        let mask = NSImage(size: size, flipped: false) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            context.addPath(path)
+            context.setFillColor(NSColor.black.cgColor)
+            context.fillPath()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+        mask.resizingMode = .stretch
+        frost.maskImage = mask
+
+        let glass = NSGlassEffectView(frame: bounds)
+        glass.style = .regular
+        glass.tintColor = NSColor.windowBackgroundColor.withAlphaComponent(0.14)
+        glass.cornerRadius = MagpieTheme.panelRadius
+        glass.autoresizingMask = [.width, .height]
+        let host = NSHostingView(rootView: root)
+        host.sizingOptions = []
+        host.frame = bounds
+        host.autoresizingMask = [.width, .height]
+        glass.contentView = host
+        frost.addSubview(glass)
+        contentView = frost
+    }
 }
 
 @main
@@ -93,11 +134,14 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
     }
 
     private func applyAppearance(_ mode: AppAppearance) {
-        switch mode {
-        case .system: NSApp.appearance = nil
-        case .light: NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        let appearance: NSAppearance? = switch mode {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
         }
+        NSApp.appearance = appearance
+        panel?.appearance = appearance
+        settingsWindow?.appearance = appearance
     }
 
     private func buildPanel(viewModel vm: UsageViewModel) {
@@ -118,16 +162,8 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
 
         let root = QuickPanelView(model: vm, onClose: { [weak self] in self?.closePanel() },
                                   onOpenSettings: { [weak self] in self?.openSettings() })
-        let host = NSHostingView(rootView: root)
-        host.sizingOptions = []
-        host.frame = p.contentRect(forFrameRect: p.frame)
-        host.autoresizingMask = [.width, .height]
-        host.wantsLayer = true
-        host.layer?.backgroundColor = NSColor.clear.cgColor
-        host.layer?.cornerRadius = MagpieTheme.panelRadius
-        host.layer?.cornerCurve = .continuous
-        host.layer?.masksToBounds = true
-        p.contentView = host
+        p.appearance = NSApp.appearance
+        p.install(root)
         self.panel = p
     }
 
@@ -233,6 +269,7 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false
         )
+        window.appearance = NSApp.appearance
         window.title = "Usage in Menu"
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
         window.titlebarSeparatorStyle = .none

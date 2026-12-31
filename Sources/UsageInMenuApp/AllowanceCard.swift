@@ -76,7 +76,7 @@ struct AllowanceCard: View, Equatable {
                 }
                 if let balance = snapshot.balance { amount(balance) }
             }
-            .font(.system(size: 11)).monospacedDigit().foregroundStyle(MagpieTheme.muted)
+            .font(.system(size: 11)).monospacedDigit().foregroundStyle(MagpieTheme.panelLabel)
             .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .panelTile()
@@ -232,7 +232,7 @@ struct CycleSpark: View {
     @State private var reading: PacingPoint?
 
     var body: some View {
-        let color = series.isOverPace ? MagpieTheme.amber : MagpieTheme.green
+        let color = series.isOverPace ? MagpieTheme.paceAmber : MagpieTheme.paceGreen
         let delta = series.deltaPercent(mode)
         HStack(spacing: 10) {
             Canvas { context, size in
@@ -279,7 +279,7 @@ struct CycleSpark: View {
                     Text(reading.timestamp, format: .dateTime.hour().minute()).font(.system(size: 9))
                     Text(UsageFormatters.formatPercentage((mode == .remaining ? 100 - reading.usedPercent : reading.usedPercent) / 100))
                 } else {
-                    Text(series.label.split(separator: " ").last.map(String.init) ?? "").font(.system(size: 10)).foregroundStyle(.secondary)
+                    Text(series.label.split(separator: " ").last.map(String.init) ?? "").font(.system(size: 10)).foregroundStyle(MagpieTheme.panelLabel)
                     Text(String(format: "%+d%%", delta)).foregroundStyle(color)
                 }
             }.font(.system(size: 12, weight: .semibold)).monospacedDigit().frame(width: 50, alignment: .trailing)

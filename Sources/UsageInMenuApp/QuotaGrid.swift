@@ -60,7 +60,7 @@ struct QuotaGrid: View {
                 if lifted { Text("Drag to reorder").font(.caption2).foregroundStyle(.secondary).fixedSize() }
                 else if item.id == items.first?.id {
                     Text("Primary").font(.system(size: 10.5, weight: .semibold)).padding(.horizontal, 9).frame(height: 21)
-                        .background(.green.opacity(0.23), in: Capsule()).glassEffect(.clear)
+                        .background(.green.opacity(0.21), in: Capsule()).glassEffect(.regular)
                 }
             }.frame(height: 21)
             if item.kind == .antigravity {
@@ -74,7 +74,7 @@ struct QuotaGrid: View {
                 }
             } else { rings(Array(windows.prefix(2)), mode: mode, label: nil) }
             if let plan = item.badgeText, plan.contains("Expires") || plan.contains("Renews") {
-                Text(plan).font(.caption).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.secondary)
+                Text(plan).font(.caption).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(MagpieTheme.panelLabel)
             }
             if model.config.panelCompact != true {
                 ForEach(series) { pace in
@@ -105,7 +105,7 @@ struct QuotaGrid: View {
                     let value = window.share(mode) ?? 0
                     let color = ringColor(window)
                     ZStack {
-                        Circle().stroke(.primary.opacity(0.105), lineWidth: 5)
+                        Circle().stroke(MagpieTheme.fg.opacity(0.14), lineWidth: 5)
                         Circle().trim(from: 0, to: value).stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                             .rotationEffect(.degrees(-90)).shadow(color: color.opacity(0.46), radius: 2.5)
                     }.padding(CGFloat(index) * 8 + 3)
@@ -122,14 +122,14 @@ struct QuotaGrid: View {
                         Text(label ?? (window.windowDurationSeconds == 604800 ? "Weekly" : window.shortName))
                     }.help(window.shortName + ": " + UsageFormatters.formatPercentage(window.share(mode)) + " · " + window.resetText(.now))
                 }
-            }.lineLimit(1).minimumScaleFactor(0.75).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.secondary)
+            }.lineLimit(1).minimumScaleFactor(0.75).font(.system(size: 10.5, weight: .medium)).foregroundStyle(MagpieTheme.panelLabel)
         }.frame(maxWidth: .infinity)
     }
 
     private func ringColor(_ window: QuotaWindow) -> Color {
         let left = window.remainingFraction ?? 0
-        if left <= 0.15 { return Color(red: 1, green: 0.32, blue: 0.28) }
-        if left <= 0.5 { return Color(red: 1, green: 0.77, blue: 0.16) }
-        return Color(red: 0.25, green: 0.91, blue: 0.32)
+        if left <= 0.15 { return MagpieTheme.ringRed }
+        if left <= 0.5 { return MagpieTheme.ringAmber }
+        return MagpieTheme.ringGreen
     }
 }
