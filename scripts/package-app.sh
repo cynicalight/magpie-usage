@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="UsageInMenu"
-BUNDLE_ID="dev.usageinmenu.app"
+APP_NAME="OnlyUsage"
+BUNDLE_ID="dev.onlyusage.app"
 VERSION="0.4.0"
 BUILD_DIR="$ROOT_DIR/.build/release"
 DIST_DIR="$ROOT_DIR/dist"
@@ -34,21 +34,21 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
-iconutil -c icns "$ROOT_DIR/Sources/UsageInMenuApp/Resources/AppIcon.iconset" \
+iconutil -c icns "$ROOT_DIR/Sources/OnlyUsageApp/Resources/AppIcon.iconset" \
   -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
 cp -R "$ROOT_DIR/LICENSES" "$APP_BUNDLE/Contents/Resources/"
 
 # Bundle SwiftPM resource bundle so Bundle.module resolves icons inside .app
-RES_BUNDLE="$BUILD_DIR/${APP_NAME}_UsageInMenuApp.bundle"
+RES_BUNDLE="$BUILD_DIR/${APP_NAME}_OnlyUsageApp.bundle"
 if [[ -d "$RES_BUNDLE" ]]; then
   cp -R "$RES_BUNDLE" "$APP_BUNDLE/Contents/Resources/"
   # The installed app reads the compiled ICNS, not the SwiftPM development tiles.
   rm -rf "$APP_BUNDLE/Contents/Resources/$(basename "$RES_BUNDLE")/Contents/Resources/Resources/AppIcon.iconset"
 fi
 # Also mirror Icons directly under Contents/Resources/Icons for Bundle.main fallback
-if [[ -d "$ROOT_DIR/Sources/UsageInMenuApp/Resources/Icons" ]]; then
-  cp -R "$ROOT_DIR/Sources/UsageInMenuApp/Resources/Icons" "$APP_BUNDLE/Contents/Resources/Icons"
+if [[ -d "$ROOT_DIR/Sources/OnlyUsageApp/Resources/Icons" ]]; then
+  cp -R "$ROOT_DIR/Sources/OnlyUsageApp/Resources/Icons" "$APP_BUNDLE/Contents/Resources/Icons"
 fi
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
@@ -67,9 +67,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Usage in Menu</string>
+    <string>Only Usage</string>
     <key>CFBundleDisplayName</key>
-    <string>Usage in Menu</string>
+    <string>Only Usage</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -98,7 +98,7 @@ if [[ "$INSTALL_TO_APPS" == "true" ]]; then
   codesign --verify --deep --strict "$APP_BUNDLE"
   swift - <<'SWIFT'
 import AppKit
-for id in ["dev.magpieusage.app", "dev.usageinmenu.app"] {
+for id in ["dev.magpieusage.app", "dev.usageinmenu.app", "dev.onlyusage.app"] {
     for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
         guard app.terminate() else { exit(1) }
         let limit = Date().addingTimeInterval(15)
@@ -119,10 +119,25 @@ SWIFT
     if [[ -d "$stage/previous.app" ]]; then mv "$stage/previous.app" "$target"; fi
     exit 1
   fi
-  if [[ -d /Applications/MagpieUsage.app ]] && [[ $(plutil -extract CFBundleIdentifier raw /Applications/MagpieUsage.app/Contents/Info.plist) == dev.magpieusage.app ]]; then
-    rm -rf /Applications/MagpieUsage.app
-  fi
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
-    -f "/Applications/${APP_NAME}.app"
+  register=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  "$register" -f "$target"
+  mkdir -p "$HOME/.local/bin"
+  install -m 700 "$BUILD_DIR/only-usage-import" "$HOME/.local/bin/only-usage-import"
+
+  # Retire only verified predecessors, after the replacement has been registered.
+  for legacy in UsageInMenu MagpieUsage; do
+    old="/Applications/$legacy.app"
+    identifier=$(printf '%s' "$legacy" | tr '[:upper:]' '[:lower:]')
+    if [[ -d "$old" && ! -L "$old" ]] && [[ $(plutil -extract CFBundleIdentifier raw "$old/Contents/Info.plist") == "dev.$identifier.app" ]]; then
+      "$register" -u "$old" || true
+      rm -rf "$old"
+    fi
+  done
+  for legacy in usage-in-menu-import magpie-usage-import; do
+    old="$HOME/.local/bin/$legacy"
+    if [[ -f "$old" && ! -L "$old" ]] && codesign -dv "$old" 2>&1 | grep -Fxq "Identifier=$legacy"; then
+      rm -f "$old"
+    fi
+  done
   echo "==> Installed: /Applications/${APP_NAME}.app"
 fi

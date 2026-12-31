@@ -2,40 +2,40 @@
 import PackageDescription
 
 let package = Package(
-    name: "UsageInMenu",
+    name: "OnlyUsage",
     platforms: [
         .macOS(.v26)
     ],
     products: [
-        .executable(name: "usage-in-menu-import", targets: ["UsageInMenuImport"]),
+        .executable(name: "only-usage-import", targets: ["OnlyUsageImport"]),
         .library(
-            name: "UsageInMenuCore",
-            targets: ["UsageInMenuCore"]
+            name: "OnlyUsageCore",
+            targets: ["OnlyUsageCore"]
         ),
         .executable(
-            name: "UsageInMenu",
-            targets: ["UsageInMenuApp"]
+            name: "OnlyUsage",
+            targets: ["OnlyUsageApp"]
         )
     ],
     targets: [
         .target(
-            name: "UsageInMenuCore",
-            path: "Sources/UsageInMenuCore"
+            name: "OnlyUsageCore",
+            path: "Sources/OnlyUsageCore"
         ),
         .executableTarget(
-            name: "UsageInMenuApp",
-            dependencies: ["UsageInMenuCore"],
-            path: "Sources/UsageInMenuApp",
+            name: "OnlyUsageApp",
+            dependencies: ["OnlyUsageCore"],
+            path: "Sources/OnlyUsageApp",
             resources: [
                 .copy("Resources")
             ]
         ),
-        .executableTarget(name: "UsageInMenuImport", dependencies: ["UsageInMenuCore"]),
-        .testTarget(name: "UsageInMenuImportTests", dependencies: ["UsageInMenuImport", "UsageInMenuCore"]),
+        .executableTarget(name: "OnlyUsageImport", dependencies: ["OnlyUsageCore"]),
+        .testTarget(name: "OnlyUsageImportTests", dependencies: ["OnlyUsageImport", "OnlyUsageCore"]),
         .testTarget(
-            name: "UsageInMenuCoreTests",
-            dependencies: ["UsageInMenuCore"],
-            path: "Tests/UsageInMenuCoreTests"
+            name: "OnlyUsageCoreTests",
+            dependencies: ["OnlyUsageCore"],
+            path: "Tests/OnlyUsageCoreTests"
         )
     ]
 )
