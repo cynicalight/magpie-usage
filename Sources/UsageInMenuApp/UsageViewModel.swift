@@ -75,7 +75,6 @@ final class UsageViewModel {
         }
     }
     var snapshots: [ProviderSnapshot] = []
-    var pinned = false
     private(set) var tokens = TokenHistory()
     private let tokenReader = TokenReader()
     @ObservationIgnored private var tokenScan: Task<Void, Never>?

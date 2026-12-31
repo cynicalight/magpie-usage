@@ -8,7 +8,7 @@ No local proxy gateway, no multi-account routing, no agent config rewriting, and
 
 - **Native macOS menu bar app**: Swift 6, SwiftUI, AppKit and Swift Charts. No Dock icon. Choose Follow System, Light or Dark in General to update both the panel and the main window.
 - **Quick panel**:
-  - Click the menu bar item to open Overview. Drag quota cards to reorder, pin the panel to keep it open or choose a provider for details. Right-click for display and visibility settings.
+  - Click the menu bar item to open Overview. Drag quota cards to reorder, or choose a provider to see and refresh its accounts individually. A short tick on each ring marks the current cycle’s expected usage or remaining quota. Right-click for display and visibility settings.
   - Token totals, source shares and activity use only local Claude Code project logs, Codex session rollouts and Antigravity CLI planner token counters. No conversations are uploaded. Missing reports are not estimated.
   - **Quota pacing**: The small chart follows Left or Used. The first segment connects the assumed full start of the cycle to the first reading. The signed difference compares the selected percentage to an even burn. Green means on or under budget, amber means faster spending. Click to compare all active windows with a known duration and reset. The enlarged chart plots usage: above the diagonal means faster spending. Local history lives in `~/.config/usage-in-menu/history/snapshots.jsonl`.
   - **Refresh**: Enabled providers update independently as results arrive. Hover a card to refresh only that provider.

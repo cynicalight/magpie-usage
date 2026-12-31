@@ -1,6 +1,24 @@
 import SwiftUI
 import UsageInMenuCore
 
+struct PaceTick: View {
+    let window: QuotaWindow
+    let mode: PercentageDisplayMode
+    let now: Date
+    let radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if let degrees = window.paceTickDegrees(mode, at: now) {
+            Capsule().fill(scheme == .dark ? Color.white : .black)
+                .frame(width: 1.5, height: radius < 15 ? 4.5 : 6)
+                .background(scheme == .dark ? Color.black : .white, in: Capsule().inset(by: -0.5))
+                .offset(y: -radius).rotationEffect(.degrees(degrees))
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 struct QuotaGrid: View {
     let model: UsageViewModel
     let items: [ProviderSnapshot]
@@ -54,8 +72,8 @@ struct QuotaGrid: View {
         let series = model.pacingSeries[item.id] ?? []
         return VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .top, spacing: 6) {
-                ProviderBrandIconView(kind: item.kind, size: 22, brand: BrandIconLoader.custom(model.config.icon(for: item)))
-                    .frame(height: 58).help(item.displayName).accessibilityLabel(item.displayName)
+                ProviderBrandIconView(kind: item.kind, size: 36, brand: BrandIconLoader.custom(model.config.icon(for: item)))
+                    .frame(height: 38).help(item.displayName).accessibilityLabel(item.displayName)
                 if item.kind == .antigravity {
                     let families = windows.reduce(into: [QuotaWindow]()) { result, window in
                         if !result.contains(where: { group($0) == group(window) }) { result.append(window) }
@@ -101,25 +119,29 @@ struct QuotaGrid: View {
 
     private func rings(_ windows: [QuotaWindow], mode: PercentageDisplayMode, label: String?) -> some View {
         VStack(spacing: 5) {
-            ZStack {
-                ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
-                    let value = window.share(mode) ?? 0
-                    let color = ringColor(window)
-                    ZStack {
-                        Circle().stroke(MagpieTheme.fg.opacity(0.14), lineWidth: 5)
-                        Circle().trim(from: 0, to: value).stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                            .rotationEffect(.degrees(-90)).shadow(color: color.opacity(0.46), radius: 2.5)
-                    }.padding(CGFloat(index) * 7 + 3)
+            TimelineView(.periodic(from: .now, by: 30)) { time in
+                ZStack {
+                    ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
+                        let color = ringColor(window)
+                        let inset: CGFloat = windows.count > 1 && index == 0 ? 6.5 : 1.5
+                        Circle().stroke(MagpieTheme.fg.opacity(0.14), lineWidth: 3)
+                            .overlay {
+                                Circle().trim(from: 0, to: window.share(mode) ?? 0)
+                                    .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                    .rotationEffect(.degrees(-90)).shadow(color: color.opacity(0.4), radius: 1.5)
+                            }.padding(inset)
+                        PaceTick(window: window, mode: mode, now: time.date, radius: 19 - inset)
+                    }
+                    Text(UsageFormatters.formatPercentage(windows.first?.share(mode)))
+                        .font(.system(size: windows.count > 1 ? 9 : 11, weight: .bold)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.72).frame(width: windows.count > 1 ? 21 : 31)
                 }
-                Text(UsageFormatters.formatPercentage(windows.first?.share(mode)))
-                    .font(.system(size: windows.count > 1 ? 12 : 14, weight: .bold)).monospacedDigit()
-                    .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, windows.count > 1 ? 13 : 6)
-            }.frame(width: 58, height: 58)
+            }.frame(width: 38, height: 38)
             HStack(spacing: 9) {
                 ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
                     HStack(spacing: 4) {
                         if windows.count > 1 {
-                            if index == 0 { Circle().strokeBorder(ringColor(window), lineWidth: 1.4).frame(width: 7, height: 7) }
+                            if index == 1 { Circle().strokeBorder(ringColor(window), lineWidth: 1.4).frame(width: 7, height: 7) }
                             else { Circle().fill(ringColor(window)).frame(width: 6, height: 6) }
                         }
                         Text(label ?? (window.windowDurationSeconds == 604800 ? "Weekly" : window.shortName))

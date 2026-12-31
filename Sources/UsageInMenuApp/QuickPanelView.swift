@@ -16,14 +16,20 @@ struct QuickPanelView: View {
     @State private var clippedEdges: Edge.Set = []
 
     var body: some View {
-        let available = model.ordered(by: model.config.panelOrder).filter(\.showInPanel)
-        let visible = available.filter { item in
-            guard model.config.hiddenPanelIDs?.contains(item.id) != true else { return false }
+        let ordered = model.ordered(by: model.config.panelOrder)
+        let available = ordered.filter(\.showInPanel)
+        let included = ordered.filter { model.config.hiddenPanelIDs?.contains($0.id) != true }
+        let visible = included.filter { item in
+            guard item.showInPanel else { return false }
             guard model.config.panelShowEmpty == false, item.status == .ready else { return true }
             if let amount = item.balance { return amount.isSpendOnly || amount.primaryAmount != 0 }
             return item.windows.contains { $0.remainingFraction != 0 }
         }
-        let current = visible.first { $0.id == selected }
+        let visibleIDs = Set(visible.map(\.id))
+        let providers = PanelProvider.grouped(included, accounts: model.config.apiAccounts).filter {
+            $0.items.contains { visibleIDs.contains($0.id) }
+        }
+        let current = providers.first { $0.items.contains { $0.id == selected } }
         VStack(spacing: 14) {
             HStack(spacing: 8) {
                 Button { selected = nil } label: {
@@ -31,13 +37,14 @@ struct QuickPanelView: View {
                 }.glassEffect(.regular.tint(.primary.opacity(current == nil ? 0.13 : 0)).interactive())
                 ScrollView(.horizontal) {
                     HStack(spacing: 7) {
-                        ForEach(visible) { item in
+                        ForEach(providers) { provider in
+                            let item = provider.items[0]
                             Button { selected = item.id } label: {
-                                HStack(spacing: 6) {
-                                    mark(item, size: 17)
-                                    Text(item.displayName).lineLimit(1)
-                                }.padding(.leading, 6).padding(.trailing, 11).frame(height: 28).contentShape(Capsule())
-                            }.glassEffect(.regular.tint(.primary.opacity(current?.id == item.id ? 0.16 : 0)).interactive())
+                                HStack(spacing: 5) {
+                                    mark(item, size: 16)
+                                    Text(provider.name).lineLimit(1)
+                                }.padding(.leading, 5).padding(.trailing, 9).frame(height: 28).contentShape(Capsule())
+                            }.glassEffect(.regular.tint(.primary.opacity(current?.id == provider.id ? 0.16 : 0)).interactive())
                         }
                     }.padding(.horizontal, 2)
                 }.scrollIndicators(.hidden).defaultScrollAnchor(.trailing, for: .alignment).frame(height: 34)
@@ -59,6 +66,16 @@ struct QuickPanelView: View {
                         }
                     }
                 }
+                if model.isRefreshing { ProgressView().controlSize(.small).frame(width: 28, height: 28) }
+                else {
+                    circle("arrow.clockwise", "Refresh") {
+                        if let current {
+                            for item in current.items { model.refreshSingle(id: item.id) }
+                        } else { model.refreshAll() }
+                        model.readTokenHistory()
+                    }
+                }
+                circle("gearshape", "Settings", action: onOpenSettings)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: current == nil ? 10 : 16) {
@@ -66,19 +83,6 @@ struct QuickPanelView: View {
                     else { overview(visible) }
                 }.padding(.vertical, 8).padding(.horizontal, 2).frame(maxWidth: .infinity, alignment: .leading)
             }.scrollIndicators(.hidden).id(current?.id)
-            HStack(spacing: 9) {
-                Text("\(visible.count) \(visible.count == 1 ? "source" : "sources")").fontWeight(.semibold).padding(.leading, 7)
-                Spacer()
-                circle(model.pinned ? "pin.fill" : "pin", model.pinned ? "Unpin" : "Pin") { model.pinned.toggle() }
-                if model.isRefreshing { ProgressView().controlSize(.small).frame(width: 28, height: 28) }
-                else {
-                    circle("arrow.clockwise", "Refresh") {
-                        if let current { model.refreshSingle(id: current.id) } else { model.refreshAll() }
-                        model.readTokenHistory()
-                    }
-                }
-                circle("gearshape", "Settings", action: onOpenSettings)
-            }
         }
         .padding(14).font(.system(size: 13.5, weight: .medium)).buttonStyle(.plain)
         .foregroundStyle(MagpieTheme.fg)
@@ -149,16 +153,27 @@ struct QuickPanelView: View {
         TokenOverview(history: model.tokens)
     }
 
-    @ViewBuilder private func detail(_ item: ProviderSnapshot) -> some View {
+    @ViewBuilder private func detail(_ provider: PanelProvider) -> some View {
+        let item = provider.items[0]
         HStack {
             mark(item, size: 20)
-            Text(item.displayName).font(.headline)
+            Text(provider.name).font(.headline)
             Spacer()
-            if let plan = item.badgeText { Text(plan).foregroundStyle(.secondary) }
-            if !item.windows.isEmpty {
+            if provider.items.count == 1, let plan = item.badgeText { Text(plan).foregroundStyle(.secondary) }
+            if provider.items.contains(where: { !$0.windows.isEmpty }) {
                 Button(model.config.percentageMode == .remaining ? "Left" : "Used", action: model.togglePercentageMode).buttonStyle(.glass)
             }
         }.padding(.horizontal, 6)
+        ForEach(provider.items) { account in
+            accountDetail(account)
+        }
+        if let days = model.tokens.days[item.kind] {
+            var filtered: TokenHistory { var value = TokenHistory(); value.days[item.kind] = days; return value }
+            TokenOverview(history: filtered)
+        }
+    }
+
+    @ViewBuilder private func accountDetail(_ item: ProviderSnapshot) -> some View {
         AllowanceCard(model: model, snapshot: item, balanceOnly: false).equatable()
         if let series = model.pacingSeries[item.id], !series.isEmpty { UsageCurveChartView(pacingSeries: series) }
         ForEach(item.windows) { window in
@@ -168,10 +183,6 @@ struct QuickPanelView: View {
                 Text(window.resetText(.now)).foregroundStyle(.secondary)
                 Text(UsageFormatters.formatPercentage(window.share(model.config.percentageMode))).fontWeight(.semibold)
             }.monospacedDigit().padding(14).panelTile()
-        }
-        if model.tokens.days[item.kind] != nil {
-            var filtered: TokenHistory { var value = TokenHistory(); value.days[item.kind] = model.tokens.days[item.kind]; return value }
-            TokenOverview(history: filtered)
         }
     }
 }

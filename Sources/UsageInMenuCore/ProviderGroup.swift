@@ -1,5 +1,44 @@
 import Foundation
 
+/// Keep panel order without copying credentials into the navigation model.
+package struct PanelProvider: Identifiable {
+    package enum ID: Hashable {
+        case saved(String)
+        case legacy(ProviderKind, String, String)
+        case subscription(ProviderKind)
+    }
+
+    package let id: ID
+    package let name: String
+    package private(set) var items: [ProviderSnapshot]
+
+    package static func grouped(_ snapshots: [ProviderSnapshot], accounts: [APIAccountConfig]) -> [Self] {
+        var byID: [String: Int] = [:]
+        for index in accounts.indices { byID[accounts[index].id] = index }
+        var result: [Self] = []
+        var indices: [ID: Int] = [:]
+        for item in snapshots {
+            let account = byID[item.id].map { accounts[$0] }
+            let name = account?.membership?.providerName ?? item.providerName
+            let id: ID
+            if let membership = account?.membership {
+                id = .saved(membership.providerID)
+            } else if item.kind.category == .apiBalance {
+                id = .legacy(item.kind, account?.effectiveBaseURL ?? "", name)
+            } else {
+                id = .subscription(item.kind)
+            }
+            if let index = indices[id] {
+                result[index].items.append(item)
+            } else {
+                indices[id] = result.count
+                result.append(Self(id: id, name: name, items: [item]))
+            }
+        }
+        return result
+    }
+}
+
 /// Editing groups keys; storage, refresh, history and menu selections remain per account.
 package struct ProviderGroup: Identifiable, Equatable, Sendable {
     package struct Membership: Codable, Equatable, Sendable {

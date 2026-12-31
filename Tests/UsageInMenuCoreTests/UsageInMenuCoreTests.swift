@@ -3,6 +3,42 @@ import XCTest
 @testable import UsageInMenuCore
 
 final class UsageInMenuCoreTests: XCTestCase {
+    func testPaceTicksFollowEachWindowClockwiseFromNoon() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func tick(_ duration: Double?, _ reset: Double?, disabled: Bool = false) -> QuotaWindow {
+            QuotaWindow(id: "q", title: "Quota", remainingFraction: 0.9,
+                        resetAt: reset.map { now.addingTimeInterval($0) }, windowDurationSeconds: duration, disabled: disabled)
+        }
+        let short = tick(18000, 13500)
+        let weekly = tick(604800, 151200)
+        XCTAssertEqual(short.paceTickDegrees(.used, at: now), 90)
+        XCTAssertEqual(short.paceTickDegrees(.remaining, at: now), 270)
+        XCTAssertEqual(weekly.paceTickDegrees(.used, at: now), 270)
+        XCTAssertEqual(weekly.paceTickDegrees(.remaining, at: now), 90)
+        XCTAssertEqual(tick(18000, -1).paceTickDegrees(.used, at: now), 360)
+        XCTAssertEqual(tick(18000, 18001).paceTickDegrees(.used, at: now), 0)
+        for window in [tick(nil, 10), tick(0, 10), tick(18000, nil), tick(18000, 10, disabled: true)] {
+            XCTAssertNil(window.paceTickDegrees(.remaining, at: now))
+        }
+    }
+
+    func testPanelMergesAccountsWithoutMergingRelaysOrLosingFailures() {
+        let work = APIAccountConfig(id: "w", kind: .deepSeek, name: "DeepSeek · Work")
+        let home = APIAccountConfig(id: "h", kind: .deepSeek, name: "DeepSeek · Home")
+        let a = APIAccountConfig(id: "a", kind: .customRelay, name: "Relay · auto", baseURL: "https://a.example")
+        let b = APIAccountConfig(id: "b", kind: .customRelay, name: "Relay · auto", baseURL: "https://b.example")
+        let snapshots = [home, a, work, b].map {
+            ProviderSnapshot(id: $0.id, kind: $0.kind, displayName: $0.name,
+                             status: $0.id == "h" ? .error(message: "HTTP 401") : .ready)
+        }
+        for accounts in [[work, home], ProviderGroup.grouped([work, home]).flatMap(\.accounts)] {
+            let groups = PanelProvider.grouped(snapshots, accounts: accounts + [a, b])
+            XCTAssertEqual(groups.map(\.name), ["DeepSeek", "Relay", "Relay"])
+            XCTAssertEqual(groups.map { $0.items.map(\.id) }, [["h", "w"], ["a"], ["b"]])
+            XCTAssertEqual(groups[0].items.first?.status, .error(message: "HTTP 401"))
+        }
+    }
+
     func testProviderGroupKeepsKeyIDsAndIndependentSwitchesAcrossSave() throws {
         let a = APIAccountConfig(kind: .deepSeek, name: "DeepSeek · Work", apiKey: "key-work-1234")
         let b = APIAccountConfig(kind: .deepSeek, name: "DeepSeek · Home", apiKey: "key-home-2345", isEnabled: false)

@@ -170,6 +170,16 @@ public struct QuotaWindow: Identifiable, Codable, Sendable, Equatable {
         return min(max(elapsed, 0.0), 1.0)
     }
 
+    package func paceTickFraction(_ mode: PercentageDisplayMode, at now: Date) -> Double? {
+        guard !disabled, let elapsed = elapsedFraction(at: now), elapsed.isFinite else { return nil }
+        return mode == .remaining ? 1 - elapsed : elapsed
+    }
+
+    /// Clockwise from twelve o'clock, matching the quota arc.
+    package func paceTickDegrees(_ mode: PercentageDisplayMode, at now: Date) -> Double? {
+        paceTickFraction(mode, at: now).map { $0 * 360 }
+    }
+
     /// Pacing ratio = usedFraction / elapsedFraction. > 1.0 means burning faster than even pace.
     public func paceRatio(at now: Date = Date()) -> Double? {
         guard let used = usedFraction,
@@ -297,6 +307,11 @@ public struct ProviderSnapshot: Identifiable, Codable, Sendable, Equatable {
         self.windows = windows
         self.balance = balance
         self.updatedAt = updatedAt
+    }
+
+    package var providerName: String {
+        guard kind.category == .apiBalance, let split = displayName.range(of: " · ") else { return displayName }
+        return String(displayName[..<split.lowerBound])
     }
 
     package var showInPanel: Bool {

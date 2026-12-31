@@ -205,7 +205,6 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
         removeDismissMonitors()
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in
-                guard self?.viewModel?.pinned != true else { return }
                 self?.closePanel()
             }
         }
@@ -215,7 +214,7 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
                     self?.closePanel()
                     return nil
                 }
-            } else if let self, let window = event.window, window === self.settingsWindow, self.viewModel?.pinned != true {
+            } else if let self, let window = event.window, window === self.settingsWindow {
                 self.closePanel()
             }
             return event

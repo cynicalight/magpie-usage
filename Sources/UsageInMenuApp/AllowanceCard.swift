@@ -2,11 +2,6 @@ import UsageInMenuCore
 import SwiftUI
 
 extension ProviderSnapshot {
-    var providerName: String {
-        guard kind.category == .apiBalance, let split = displayName.range(of: " · ") else { return displayName }
-        return String(displayName[..<split.lowerBound])
-    }
-
     var accountLabel: String? {
         guard kind.category == .apiBalance, let split = displayName.range(of: " · ") else { return nil }
         return String(displayName[split.upperBound...])
@@ -40,10 +35,6 @@ struct AllowanceCard: View, Equatable {
     @State private var hovering = false
     private var windows: [QuotaWindow] { snapshot.windows }
 
-    private func marker(_ window: QuotaWindow, at now: Date) -> Double? {
-        window.elapsedFraction(at: now).map { mode == .remaining ? 1 - $0 : $0 }
-    }
-
     var body: some View {
         if windows.isEmpty {
             content(at: .now)
@@ -64,10 +55,11 @@ struct AllowanceCard: View, Equatable {
                             Text(account).lineLimit(1).truncationMode(.tail).help(account)
                         }
                     }.frame(height: 17)
-                } else if snapshot.kind.category == .apiBalance && snapshot.status.isErrorOrUnavailable {
-                    if snapshot.accountLabel != nil { who }
-                    HStack(spacing: 3) {
-                        Text("Temporarily unavailable — hover for details").lineLimit(1).help(status)
+                } else if snapshot.kind.category == .apiBalance && windows.isEmpty {
+                    HStack {
+                        who
+                        Spacer()
+                        Text(status).lineLimit(1).help(status)
                         refresh
                     }
                 } else if minimal && !windows.isEmpty {
@@ -102,7 +94,7 @@ struct AllowanceCard: View, Equatable {
     private var refresh: some View {
         PanelAction(symbol: "arrow.clockwise", title: "Refresh \(snapshot.displayName)", busy: busy, size: 18) {
             model.refreshSingle(id: snapshot.id)
-        }.opacity(hovering || busy || snapshot.status.isErrorOrUnavailable ? 1 : 0).frame(height: 14)
+        }.opacity(!balanceOnly || hovering || busy ? 1 : 0).frame(height: 14)
     }
 
     private var status: String {
@@ -159,9 +151,7 @@ struct AllowanceCard: View, Equatable {
                                     Circle().strokeBorder((full ? MagpieTheme.amber : MagpieTheme.fg).opacity(full ? 0.18 : 0.09), lineWidth: 3)
                                     Circle().inset(by: 1.5).trim(from: 0, to: window.disabled ? 0 : fraction ?? 0)
                                         .stroke(full ? MagpieTheme.amber : MagpieTheme.fg2, lineWidth: 3).rotationEffect(.degrees(-90))
-                                    if let elapsed = marker(window, at: now) {
-                                        Rectangle().fill(MagpieTheme.muted).frame(width: 1, height: 5).offset(y: -15.5).rotationEffect(.degrees(elapsed * 360))
-                                    }
+                                    PaceTick(window: window, mode: mode, now: now, radius: 15.5)
                                     Text(value).fontWeight(.semibold).foregroundStyle(MagpieTheme.fg2)
                                 }.frame(width: 34, height: 34)
                                 Text(window.shortName.replacingOccurrences(of: " · ", with: "\n"))
@@ -182,7 +172,7 @@ struct AllowanceCard: View, Equatable {
                 GridRow {
                     Text(window.shortName).foregroundStyle(MagpieTheme.fg2).layoutPriority(1)
                     if let fraction, !window.disabled {
-                        meter(fraction, elapsed: marker(window, at: now), critical: window.severity == .critical)
+                        meter(fraction, elapsed: window.paceTickFraction(mode, at: now), critical: window.severity == .critical)
                         Text(UsageFormatters.formatPercentage(fraction)).fontWeight(.semibold).foregroundStyle(MagpieTheme.fg2).gridColumnAlignment(.trailing)
                         Text(window.resetText(now)).gridColumnAlignment(.trailing)
                     } else { Text(window.disabled ? "Disabled" : "—").gridCellColumns(3) }
