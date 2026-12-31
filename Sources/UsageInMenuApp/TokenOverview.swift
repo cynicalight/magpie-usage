@@ -78,24 +78,30 @@ struct TokenOverview: View {
                         let percent = fraction.formatted(.percent.precision(.fractionLength(0)))
                         let title = source.defaultDisplayName + "  " + percent
                         ViewThatFits(in: .horizontal) {
-                            Text(title).fixedSize()
-                            Text(percent).fixedSize()
+                            HStack(spacing: 5) {
+                                ProviderBrandIconView(kind: source, size: 18)
+                                Text(percent)
+                            }.fixedSize().padding(.horizontal, 6)
+                            ProviderBrandIconView(kind: source, size: 16).padding(.horizontal, 3)
                             Color.clear
                         }.fontWeight(.semibold).frame(width: width, height: 44)
                             .foregroundStyle(MagpieTheme.fg)
                             .background(tone(source).opacity(0.26), in: RoundedRectangle(cornerRadius: 4))
                             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 4))
+                            .accessibilityElement(children: .ignore).accessibilityLabel(title)
                             .help(title + " · " + counts[source, default: 0].formatted())
                     }
                 }.clipShape(RoundedRectangle(cornerRadius: 14))
             }.frame(height: 44)
             HStack(spacing: 12) {
                 ForEach(visible, id: \.self) { kind in
+                    let percent = (Double(counts[kind, default: 0]) / Double(total)).formatted(.percent.precision(.fractionLength(0)))
+                    let title = kind.defaultDisplayName + " " + percent
                     HStack(spacing: 4) {
                         Circle().fill(tone(kind)).frame(width: 7)
-                        Text(kind.defaultDisplayName)
-                        Text((Double(counts[kind, default: 0]) / Double(total)).formatted(.percent.precision(.fractionLength(0)))).foregroundStyle(.secondary)
-                    }
+                        ProviderBrandIconView(kind: kind, size: 14)
+                        Text(percent)
+                    }.accessibilityElement(children: .ignore).accessibilityLabel(title).help(title)
                 }
                 Spacer(minLength: 0)
                 Text(compact(total) + " Tokens").foregroundStyle(.secondary)

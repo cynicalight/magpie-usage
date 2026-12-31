@@ -3,6 +3,22 @@ import XCTest
 @testable import UsageInMenuCore
 
 final class UsageInMenuCoreTests: XCTestCase {
+    func testAntigravityOverviewUsesSelectedPairOrGeminiWithoutDiscardingDetails() {
+        let ids = ["claude-weekly", "gemini-weekly", "claude-5h", "gemini-5h"]
+        let windows = ids.map {
+            QuotaWindow(id: $0, title: $0, remainingFraction: 0.85,
+                        windowDurationSeconds: $0.hasSuffix("5h") ? 18000 : 604800)
+        }
+        let item = ProviderSnapshot(id: "subscription-antigravity", kind: .antigravity,
+                                    displayName: "Antigravity", status: .ready, windows: windows)
+        for picks: Set<String>? in [nil, ["missing"], Set(ids), ["gemini-weekly", "gemini-5h"]] {
+            XCTAssertEqual(item.overviewWindows(selectedIDs: picks).map(\.id), ["gemini-5h", "gemini-weekly"])
+        }
+        XCTAssertEqual(item.overviewWindows(selectedIDs: ["claude-weekly", "claude-5h"]).map(\.id),
+                       ["claude-5h", "claude-weekly"])
+        XCTAssertEqual(item.windows.map(\.id), ids)
+    }
+
     func testPaceTicksFollowEachWindowClockwiseFromNoon() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         func tick(_ duration: Double?, _ reset: Double?, disabled: Bool = false) -> QuotaWindow {
@@ -446,6 +462,20 @@ final class UsageInMenuCoreTests: XCTestCase {
         }
         b.baseURL = "http://other.example"
         XCTAssertNil(b.relayEndpoint(.token))
+    }
+
+    func testBackdropOpacityPersistsAndMigratesOlderSettings() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ConfigStore(fileURL: directory.appendingPathComponent("config.json"))
+        var cfg = AppConfig.default
+        try store.save(cfg)
+        XCTAssertEqual(store.load().effectiveBackdropOpacity, 0.65)
+        for value in [0, 0.35, 1, -0.1, 1.1] {
+            cfg.backdropOpacity = value
+            try store.save(cfg)
+            XCTAssertEqual(store.load().effectiveBackdropOpacity, min(1, max(0, value)))
+        }
     }
 
     func testConfigStoreRoundTrip() throws {

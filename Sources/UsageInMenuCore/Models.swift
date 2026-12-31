@@ -314,6 +314,22 @@ public struct ProviderSnapshot: Identifiable, Codable, Sendable, Equatable {
         return String(displayName[..<split.lowerBound])
     }
 
+    package func overviewWindows(selectedIDs: Set<String>?) -> ArraySlice<QuotaWindow> {
+        var active = windows.filter { !$0.disabled }
+        if kind == .antigravity {
+            let picks = active.filter { selectedIDs?.contains($0.id) == true }
+            if !picks.isEmpty { active = picks }
+            if picks.isEmpty || picks.count > 2 {
+                let gemini = active.filter {
+                    $0.id.lowercased().hasPrefix("gemini") || ($0.shortLabel ?? $0.title).localizedCaseInsensitiveContains("gemini")
+                }
+                if !gemini.isEmpty { active = gemini }
+            }
+        }
+        active.sort { ($0.windowDurationSeconds ?? .infinity) < ($1.windowDurationSeconds ?? .infinity) }
+        return active.prefix(2)
+    }
+
     package var showInPanel: Bool {
         if case .unsupported = status { return false }
         return kind.category != .apiBalance || balance != nil || !windows.isEmpty || status.isErrorOrUnavailable

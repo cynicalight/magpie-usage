@@ -52,7 +52,10 @@ struct SettingsView: View {
                             .disabled(section != tab)
                     }
                 }
-            }.onChange(of: section) { visited.insert(section) }
+            }.onChange(of: section) {
+                visited.insert(section)
+                model.previewingAppearance = section == .general
+            }
         }
     }
 
@@ -102,6 +105,19 @@ struct SettingsView: View {
         PreferenceList {
             Preference("Appearance") {
                 Segments(options: AppAppearance.allCases, value: binding(\.appearance), title: { $0.label })
+            }
+            Divider()
+            Preference("Backdrop Opacity") {
+                Slider(value: Binding(
+                    get: { model.config.effectiveBackdropOpacity },
+                    set: { model.config.backdropOpacity = $0 }
+                ), in: 0...1, step: 0.05, onEditingChanged: { editing in
+                    if !editing { model.saveConfig() }
+                })
+                .accessibilityLabel("Backdrop Opacity")
+                .frame(width: 170)
+                Text(model.config.effectiveBackdropOpacity.formatted(.percent.precision(.fractionLength(0))))
+                    .monospacedDigit().frame(width: 44, alignment: .trailing)
             }
             Divider()
             Preference("Allowance reads", "Choose when to refresh local usage and API balances.") { cadence }
@@ -200,7 +216,7 @@ struct SettingsView: View {
             Divider()
             file("Usage history", model.historyStore.fileURL)
             Divider()
-            Text("[GPL-3.0](https://github.com/cynicalight/usage-in-menu/blob/main/LICENSE) · [QuotaView](https://github.com/Duoasa/QuotaView) · [Magpie](https://github.com/yetone/magpie) · [CodexBar](https://github.com/steipete/CodexBar)")
+            Text("[GPL-3.0](https://github.com/cynicalight/only-usage/blob/main/LICENSE) · [QuotaView](https://github.com/Duoasa/QuotaView) · [Magpie](https://github.com/yetone/magpie) · [CodexBar](https://github.com/steipete/CodexBar)")
                 .fixedSize(horizontal: false, vertical: true).padding(14)
         }
     }

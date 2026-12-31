@@ -160,6 +160,8 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var hiddenPanelIDs: Set<String>?
     public var panelCompact: Bool?
     public var panelShowEmpty: Bool?
+    package var backdropOpacity: Double?
+    package var effectiveBackdropOpacity: Double { min(1, max(0, backdropOpacity ?? 0.65)) }
     public var appearance: AppAppearance
     public var antigravitySourceMode: AntigravitySourceMode
     public var antigravityCLIPath: String

@@ -12,6 +12,12 @@ extension View {
 struct QuickPanelView: View {
     let model: UsageViewModel
     let onOpenSettings: () -> Void
+    let onHeightChange: (CGFloat) -> Void
+    let onOpacityChange: (Double) -> Void
+    private let inset: CGFloat = 16
+    private let toolbarHeight: CGFloat = 34
+    private var toolbarInset: CGFloat { inset - (toolbarHeight - 28) / 2 }
+    private let toolbarSpacing: CGFloat = 6
     @State private var selected: String?
     @State private var clippedEdges: Edge.Set = []
 
@@ -30,7 +36,7 @@ struct QuickPanelView: View {
             $0.items.contains { visibleIDs.contains($0.id) }
         }
         let current = providers.first { $0.items.contains { $0.id == selected } }
-        VStack(spacing: 14) {
+        VStack(spacing: toolbarSpacing) {
             HStack(spacing: 8) {
                 Button { selected = nil } label: {
                     Label("Overview", systemImage: "line.3.horizontal.circle.fill").padding(.horizontal, 10).frame(height: 28).contentShape(Capsule())
@@ -47,7 +53,7 @@ struct QuickPanelView: View {
                             }.glassEffect(.regular.tint(.primary.opacity(current?.id == provider.id ? 0.16 : 0)).interactive())
                         }
                     }.padding(.horizontal, 2)
-                }.scrollIndicators(.hidden).defaultScrollAnchor(.trailing, for: .alignment).frame(height: 34)
+                }.scrollIndicators(.hidden).defaultScrollAnchor(.trailing, for: .alignment).frame(height: toolbarHeight)
                 .onScrollGeometryChange(for: Edge.Set.self) { geometry in
                     guard geometry.contentSize.width > geometry.containerSize.width + 0.5 else { return [] }
                     var edges: Edge.Set = []
@@ -81,12 +87,21 @@ struct QuickPanelView: View {
                 VStack(alignment: .leading, spacing: current == nil ? 10 : 16) {
                     if let current { detail(current) }
                     else { overview(visible) }
-                }.padding(.vertical, 8).padding(.horizontal, 2).frame(maxWidth: .infinity, alignment: .leading)
-            }.scrollIndicators(.hidden).id(current?.id)
+                }.padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    ceil(proxy.size.height)
+                } action: { height in
+                    onHeightChange(height + toolbarHeight + toolbarSpacing + toolbarInset + inset)
+                }
+            }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .vertical).id(current?.id)
         }
-        .padding(14).font(.system(size: 13.5, weight: .medium)).buttonStyle(.plain)
+        .padding([.horizontal, .bottom], inset).padding(.top, toolbarInset)
+        .font(.system(size: 13.5, weight: .medium)).buttonStyle(.plain)
         .foregroundStyle(MagpieTheme.fg)
-        .background(MagpieTheme.panelTint)
+        .background(MagpieTheme.panelTint.opacity(model.config.effectiveBackdropOpacity))
+        .onChange(of: model.config.effectiveBackdropOpacity, initial: true) {
+            onOpacityChange(model.config.effectiveBackdropOpacity)
+        }
         .clipShape(MagpieTheme.panelShape)
         .contextMenu {
             Button(model.config.percentageMode == .remaining ? "Show used" : "Show remaining", action: model.togglePercentageMode)

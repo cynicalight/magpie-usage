@@ -6,17 +6,53 @@ final class GlassTrayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    private let frost = NSVisualEffectView()
+
+    func setBackdropOpacity(_ opacity: Double) {
+        frost.alphaValue = opacity
+    }
+
+    private var naturalHeight: CGFloat?
+    private var maximumHeight: CGFloat = 0
+
+    func position(at topLeft: NSPoint, above bottom: CGFloat) {
+        maximumHeight = floor(topLeft.y - bottom)
+        resize(at: topLeft)
+    }
+
+    func fitContent(height: CGFloat) {
+        naturalHeight = height
+        if isVisible { resize(at: NSPoint(x: frame.minX, y: frame.maxY)) }
+    }
+
+    private func resize(at topLeft: NSPoint) {
+        let height = min(naturalHeight ?? maximumHeight, maximumHeight)
+        let next = NSRect(x: topLeft.x, y: topLeft.y - height, width: frame.width, height: height)
+        guard next != frame else { return }
+        let resized = height != frame.height
+        setFrame(next, display: false)
+        if resized {
+            // Reapply the stretchable corner mask at the new backing size.
+            if let mask = frost.maskImage {
+                frost.maskImage = nil
+                frost.maskImage = mask
+            }
+            invalidateShadow()
+        }
+    }
+
     func install(_ root: QuickPanelView) {
         let bounds = NSRect(origin: .zero, size: contentRect(forFrameRect: frame).size)
-        let frost = NSVisualEffectView(frame: bounds)
+        let container = NSView(frame: bounds)
+        container.wantsLayer = true
+        container.layer?.cornerRadius = MagpieTheme.panelRadius
+        container.layer?.cornerCurve = .continuous
+        container.layer?.masksToBounds = true
+        frost.frame = bounds
         frost.material = .popover
         frost.blendingMode = .behindWindow
         frost.state = .active
         frost.autoresizingMask = [.width, .height]
-        frost.wantsLayer = true
-        frost.layer?.cornerRadius = MagpieTheme.panelRadius
-        frost.layer?.cornerCurve = .continuous
-        frost.layer?.masksToBounds = true
 
         // WindowServer draws the behind-window blur separately from the clipped view hierarchy.
         let inset = MagpieTheme.panelRadius * 2
@@ -43,8 +79,10 @@ final class GlassTrayPanel: NSPanel {
         host.frame = bounds
         host.autoresizingMask = [.width, .height]
         glass.contentView = host
-        frost.addSubview(glass)
-        contentView = frost
+        // Fade only the behind-window material, never the glass rim or foreground controls.
+        container.addSubview(frost)
+        container.addSubview(glass)
+        contentView = container
     }
 }
 
@@ -146,7 +184,7 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
 
     private func buildPanel(viewModel vm: UsageViewModel) {
         let panelWidth: CGFloat = 600
-        let panelHeight: CGFloat = 810
+        let panelHeight = NSScreen.main?.visibleFrame.height ?? 600
         let p = GlassTrayPanel(
             contentRect: NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -160,7 +198,14 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         p.hidesOnDeactivate = false
 
-        let root = QuickPanelView(model: vm, onOpenSettings: { [weak self] in self?.openSettings() })
+        let root = QuickPanelView(
+            model: vm,
+            onOpenSettings: { [weak self] in self?.openSettings() },
+            onHeightChange: { [weak p] height in
+                DispatchQueue.main.async { [weak p] in p?.fitContent(height: height) }
+            },
+            onOpacityChange: { [weak p] in p?.setBackdropOpacity($0) }
+        )
         p.appearance = NSApp.appearance
         p.install(root)
         self.panel = p
@@ -176,7 +221,15 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
     }
 
     private func showPanel() {
-        guard let panel, let button = statusItem?.button, let buttonWindow = button.window else { return }
+        guard let panel, positionPanel(panel) else { return }
+        viewModel?.readTokenHistory()
+        panel.makeKeyAndOrderFront(nil)
+        installDismissMonitors()
+    }
+
+    @discardableResult
+    private func positionPanel(_ panel: GlassTrayPanel) -> Bool {
+        guard let button = statusItem?.button, let buttonWindow = button.window else { return false }
 
         let panelWidth = panel.frame.width
         let buttonRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
@@ -185,15 +238,12 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
         var x = round(buttonRect.midX - panelWidth / 2)
         x = max(screenFrame.minX + 8, min(x, screenFrame.maxX - panelWidth - 8))
         let top = min(buttonRect.minY, screenFrame.maxY) - 6
-        let idealHeight = min(810, top - screenFrame.minY - 8)
-        let y = round(top - idealHeight)
+        panel.position(at: NSPoint(x: x, y: top), above: screenFrame.minY + 8)
+        return true
+    }
 
-        let frame = NSRect(x: x, y: y, width: panelWidth, height: idealHeight)
-        if panel.frame != frame { panel.setFrame(frame, display: false) }
-        viewModel?.readTokenHistory()
-        panel.makeKeyAndOrderFront(nil)
-
-        installDismissMonitors()
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        if let panel, panel.isVisible { positionPanel(panel) }
     }
 
     private func closePanel() {
@@ -214,7 +264,8 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
                     self?.closePanel()
                     return nil
                 }
-            } else if let self, let window = event.window, window === self.settingsWindow {
+            } else if let self, let window = event.window, window === self.settingsWindow,
+                      self.viewModel?.previewingAppearance != true {
                 self.closePanel()
             }
             return event

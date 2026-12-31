@@ -20,7 +20,7 @@ enum MagpieTheme {
     static let panelRadius: CGFloat = 26
     static let panelShape = RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
     static let panelRim      = dynamic(light: 0x243354, dark: 0xE2EDFF, lightAlpha: 0.20, darkAlpha: 0.22)
-    static let panelTint     = dynamic(light: 0xF2F5FB, dark: 0x090D16, lightAlpha: 0.16, darkAlpha: 0.42)
+    static let panelTint     = dynamic(light: 0xF2F5FB, dark: 0x090D16, lightAlpha: 0.25, darkAlpha: 0.65)
     static let panelSurface  = dynamic(light: 0xFFFFFF, dark: 0x1B1E27, lightAlpha: 0.46, darkAlpha: 0.40)
     static let panelLabel    = dynamic(light: 0x424550, dark: 0xD1D4DD)
     static let paceGreen     = dynamic(light: 0x006B3B, dark: 0x85E9B1)
