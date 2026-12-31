@@ -19,9 +19,40 @@ struct PaceTick: View {
     }
 }
 
+private struct Masonry: Layout {
+    private let spacing: CGFloat = 10
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        return CGSize(width: width, height: arrange(subviews, width: width))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        arrange(subviews, width: bounds.width, origin: bounds.origin)
+    }
+
+    @discardableResult
+    private func arrange(_ subviews: Subviews, width: CGFloat, origin: CGPoint? = nil) -> CGFloat {
+        let columnWidth = max(0, (width - 2 * spacing) / 3)
+        let proposal = ProposedViewSize(width: columnWidth, height: nil)
+        var heights = [CGFloat](repeating: 0, count: 3)
+        for view in subviews {
+            let column = heights.indices.min { heights[$0] < heights[$1] }!
+            let y = heights[column]
+            if let origin {
+                let x = CGFloat(column) * (columnWidth + spacing)
+                view.place(at: CGPoint(x: origin.x + x, y: origin.y + y), anchor: .topLeading, proposal: proposal)
+            }
+            heights[column] = y + view.sizeThatFits(proposal).height + spacing
+        }
+        return max(0, heights.max()! - spacing)
+    }
+}
+
 struct QuotaGrid: View {
     let model: UsageViewModel
     let items: [ProviderSnapshot]
+    let balances: [ProviderSnapshot]
     let select: (String) -> Void
     @Namespace private var grid
     private final class Frames { var values: [String: CGRect] = [:] }
@@ -29,20 +60,15 @@ struct QuotaGrid: View {
     @GestureState private var drag: DragGesture.Value?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private func nearest(_ point: CGPoint) -> String? {
-        let rects = frames.values
-        func distance(_ item: ProviderSnapshot) -> Double {
-            guard let rect = rects[item.id] else { return .infinity }
-            return hypot(rect.midX - point.x, rect.midY - point.y)
-        }
-        return items.min { distance($0) < distance($1) }?.id
+    private func quota(at point: CGPoint) -> String? {
+        items.first { frames.values[$0.id]?.contains(point) == true }?.id
     }
 
     var body: some View {
         let space = grid
-        let source = drag.flatMap { nearest($0.startLocation) }
-        let target = drag.flatMap { nearest($0.location) }
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3), spacing: 10) {
+        let source = drag.flatMap { quota(at: $0.startLocation) }
+        let target = drag.flatMap { quota(at: $0.location) }
+        Masonry {
             ForEach(items) { item in
                 let active = item.id == source
                 tile(item, lifted: active)
@@ -57,11 +83,17 @@ struct QuotaGrid: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frames.values[item.id] = $0 }
                     .accessibilityAction(named: "Open details") { select(item.id) }
             }
+            ForEach(balances) { item in
+                AllowanceCard(model: model, snapshot: item, balanceOnly: true).equatable()
+                    .onTapGesture { select(item.id) }
+            }
         }.coordinateSpace(name: grid)
         .simultaneousGesture(DragGesture(minimumDistance: 5, coordinateSpace: .named(grid))
-            .updating($drag) { value, state, _ in state = value }
+            .updating($drag) { value, state, _ in
+                if quota(at: value.startLocation) != nil { state = value }
+            }
             .onEnded { value in
-                guard let from = nearest(value.startLocation), let to = nearest(value.location), from != to else { return }
+                guard let from = quota(at: value.startLocation), let to = quota(at: value.location), from != to else { return }
                 withAnimation(reduceMotion ? nil : .snappy(duration: 0.23)) { model.move(from, to: to, in: \.panelOrder) }
             })
     }

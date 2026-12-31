@@ -19,7 +19,7 @@ struct QuickPanelView: View {
     private var toolbarInset: CGFloat { inset - (toolbarHeight - 28) / 2 }
     private let toolbarSpacing: CGFloat = 6
     @State private var selected: String?
-    @State private var clippedEdges: Edge.Set = []
+    @State private var fadeWidths = EdgeInsets()
 
     var body: some View {
         let ordered = model.ordered(by: model.config.panelOrder)
@@ -45,31 +45,31 @@ struct QuickPanelView: View {
                     HStack(spacing: 7) {
                         ForEach(providers) { provider in
                             let item = provider.items[0]
+                            let active = current?.id == provider.id
                             Button { selected = item.id } label: {
-                                HStack(spacing: 5) {
-                                    mark(item, size: 16)
-                                    Text(provider.name).lineLimit(1)
-                                }.padding(.leading, 5).padding(.trailing, 9).frame(height: 28).contentShape(Capsule())
-                            }.glassEffect(.regular.tint(.primary.opacity(current?.id == provider.id ? 0.16 : 0)).interactive())
+                                mark(item, size: 17).frame(width: 28, height: 28).contentShape(Circle())
+                            }
+                            .glassEffect(.regular.tint(.accentColor.opacity(active ? 0.22 : 0)).interactive(), in: Circle())
+                            .overlay {
+                                if active { Circle().strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 1.5).allowsHitTesting(false) }
+                            }
+                            .help(provider.name).accessibilityLabel(provider.name)
+                            .accessibilityAddTraits(active ? .isSelected : [])
                         }
                     }.padding(.horizontal, 2)
-                }.scrollIndicators(.hidden).defaultScrollAnchor(.trailing, for: .alignment).frame(height: toolbarHeight)
-                .onScrollGeometryChange(for: Edge.Set.self) { geometry in
-                    guard geometry.contentSize.width > geometry.containerSize.width + 0.5 else { return [] }
-                    var edges: Edge.Set = []
-                    if geometry.visibleRect.minX > 0.5 { edges.insert(.leading) }
-                    if geometry.visibleRect.maxX < geometry.contentSize.width - 0.5 { edges.insert(.trailing) }
-                    return edges
-                } action: { _, edges in clippedEdges = edges }
+                }.scrollIndicators(.hidden).defaultScrollAnchor(.leading).frame(height: toolbarHeight)
+                .onScrollGeometryChange(for: EdgeInsets.self) { geometry in
+                    let overflow = max(0, geometry.contentSize.width - geometry.containerSize.width)
+                    let left = min(overflow, max(0, geometry.contentOffset.x + geometry.contentInsets.leading))
+                    return EdgeInsets(top: 0, leading: min(26, floor(left)), bottom: 0, trailing: min(30, floor(overflow - left)))
+                } action: { _, widths in fadeWidths = widths }
                 .mask {
                     HStack(spacing: 0) {
-                        if clippedEdges.contains(.leading) {
-                            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 26)
-                        }
+                        LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: fadeWidths.leading)
                         Color.black
-                        if clippedEdges.contains(.trailing) {
-                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 30)
-                        }
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: fadeWidths.trailing)
                     }
                 }
                 if model.isRefreshing { ProgressView().controlSize(.small).frame(width: 28, height: 28) }
@@ -142,14 +142,8 @@ struct QuickPanelView: View {
     @ViewBuilder private func overview(_ items: [ProviderSnapshot]) -> some View {
         let quotas = items.filter { !$0.windows.isEmpty }
         let balances = items.filter(\.isBalanceCard)
-        if !quotas.isEmpty { QuotaGrid(model: model, items: quotas) { selected = $0 } }
-        if !balances.isEmpty {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 10, alignment: .top)], spacing: 9) {
-                ForEach(balances) { item in
-                    AllowanceCard(model: model, snapshot: item, balanceOnly: true).equatable()
-                        .onTapGesture { selected = item.id }
-                }
-            }
+        if !quotas.isEmpty || !balances.isEmpty {
+            QuotaGrid(model: model, items: quotas, balances: balances) { selected = $0 }
         }
         ForEach(items.filter { $0.windows.isEmpty && !$0.isBalanceCard }) { item in
             HStack(spacing: 8) {

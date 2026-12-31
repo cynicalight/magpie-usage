@@ -37,13 +37,12 @@ struct ProvidersView: View {
                 if adding {
                     Button("‹  Back to added  \(entries.count)") { toggleCatalog() }.buttonStyle(MagpieButton(.ghost)).keyboardShortcut("[", modifiers: .command)
                 }
-                Spacer(minLength: 0)
                 HStack(spacing: 4) {
                     TextField(adding ? "Find a vendor" : "Find a provider", text: $query).focused($searching)
                     if !query.isEmpty {
                         PanelAction(symbol: "xmark.circle.fill", title: "Clear search", size: 20) { query = ""; searching = true }
                     }
-                }.editorInput(focused: searching).frame(minWidth: 120, maxWidth: 220)
+                }.editorInput(focused: searching).frame(minWidth: 120, maxWidth: .infinity)
                 if !adding {
                     Button { masked.toggle() } label: {
                         Label(masked ? "Show accounts" : "Hide accounts", systemImage: masked ? "eye.slash" : "eye")

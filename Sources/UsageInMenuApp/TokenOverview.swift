@@ -40,12 +40,7 @@ struct TokenOverview: View {
                     }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            HStack {
-                Text("Share by reporting source").foregroundStyle(MagpieTheme.panelLabel)
-                Spacer()
-                tabs(["1D", "1W", "1M", "1Y"], selection: $range)
-            }.padding(.top, 3)
-            share(totals[range])
+            share(totals[range]).padding(.top, 3)
             HStack {
                 Text("Token activity").foregroundStyle(MagpieTheme.panelLabel)
                 Spacer()
@@ -69,46 +64,56 @@ struct TokenOverview: View {
     @ViewBuilder private func share(_ counts: [ProviderKind: Int64]) -> some View {
         let total = counts.values.reduce(0, +)
         let visible = sources.filter { counts[$0] != nil }.sorted { counts[$0, default: 0] > counts[$1, default: 0] }
-        if total > 0 {
-            GeometryReader { proxy in
-                HStack(spacing: 4) {
-                    ForEach(visible, id: \.self) { source in
-                        let fraction = Double(counts[source, default: 0]) / Double(total)
-                        let width = (proxy.size.width - CGFloat(visible.count - 1) * 4) * fraction
-                        let percent = fraction.formatted(.percent.precision(.fractionLength(0)))
-                        let title = source.defaultDisplayName + "  " + percent
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 5) {
-                                ProviderBrandIconView(kind: source, size: 18)
-                                Text(percent)
-                            }.fixedSize().padding(.horizontal, 6)
-                            ProviderBrandIconView(kind: source, size: 16).padding(.horizontal, 3)
-                            Color.clear
-                        }.fontWeight(.semibold).frame(width: width, height: 44)
-                            .foregroundStyle(MagpieTheme.fg)
-                            .background(tone(source).opacity(0.26), in: RoundedRectangle(cornerRadius: 4))
-                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 4))
-                            .accessibilityElement(children: .ignore).accessibilityLabel(title)
-                            .help(title + " · " + counts[source, default: 0].formatted())
+        VStack(spacing: 9) {
+            HStack(spacing: 10) {
+                if total > 0 {
+                    ForEach(visible, id: \.self) { kind in
+                        let percent = (Double(counts[kind, default: 0]) / Double(total)).formatted(.percent.precision(.fractionLength(0)))
+                        let title = kind.defaultDisplayName + " " + percent
+                        HStack(spacing: 4) {
+                            Circle().fill(tone(kind)).frame(width: 7, height: 7)
+                            ProviderBrandIconView(kind: kind, size: 14)
+                            Text(percent)
+                        }.accessibilityElement(children: .ignore).accessibilityLabel(title).help(title)
                     }
-                }.clipShape(RoundedRectangle(cornerRadius: 14))
-            }.frame(height: 44)
-            HStack(spacing: 12) {
-                ForEach(visible, id: \.self) { kind in
-                    let percent = (Double(counts[kind, default: 0]) / Double(total)).formatted(.percent.precision(.fractionLength(0)))
-                    let title = kind.defaultDisplayName + " " + percent
-                    HStack(spacing: 4) {
-                        Circle().fill(tone(kind)).frame(width: 7)
-                        ProviderBrandIconView(kind: kind, size: 14)
-                        Text(percent)
-                    }.accessibilityElement(children: .ignore).accessibilityLabel(title).help(title)
+                    ViewThatFits(in: .horizontal) {
+                        Text("·  " + compact(total) + " Tokens").fixedSize()
+                        Text("·  " + compact(total))
+                    }.foregroundStyle(.secondary).help(total.formatted() + " Tokens")
+                } else {
+                    Text("No token activity").foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Text(compact(total) + " Tokens").foregroundStyle(.secondary)
-            }.frame(height: 14).font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
-        } else {
-            Text("No token activity").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 44)
+                tabs(["1D", "1W", "1M", "1Y"], selection: $range).fixedSize()
+            }.font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            if total > 0 { shareBar(counts, visible: visible, total: total) }
         }
+    }
+
+    private func shareBar(_ counts: [ProviderKind: Int64], visible: [ProviderKind], total: Int64) -> some View {
+        GeometryReader { proxy in
+            HStack(spacing: 4) {
+                ForEach(visible, id: \.self) { source in
+                    let fraction = Double(counts[source, default: 0]) / Double(total)
+                    let width = (proxy.size.width - CGFloat(visible.count - 1) * 4) * fraction
+                    let percent = fraction.formatted(.percent.precision(.fractionLength(0)))
+                    let title = source.defaultDisplayName + "  " + percent
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 5) {
+                            ProviderBrandIconView(kind: source, size: 18)
+                            Text(percent)
+                        }.fixedSize().padding(.horizontal, 6)
+                        ProviderBrandIconView(kind: source, size: 16).padding(.horizontal, 3)
+                        Color.clear
+                    }.fontWeight(.semibold).frame(width: width, height: 44)
+                        .foregroundStyle(MagpieTheme.fg)
+                        .background(tone(source).opacity(0.26), in: RoundedRectangle(cornerRadius: 4))
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 4))
+                        .accessibilityElement(children: .ignore).accessibilityLabel(title)
+                        .help(title + " · " + counts[source, default: 0].formatted())
+                }
+            }.clipShape(RoundedRectangle(cornerRadius: 14))
+        }.frame(height: 44)
     }
 }
 
