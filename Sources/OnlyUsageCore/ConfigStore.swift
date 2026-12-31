@@ -167,6 +167,7 @@ public struct AppConfig: Codable, Sendable, Equatable {
     public var antigravityCLIPath: String
     public var enabledSubscriptions: [ProviderKind]
     public var apiAccounts: [APIAccountConfig]
+    package var importedKeyFingerprints: Set<String>?
 
     public init(
         refreshIntervalMinutes: Int = 0,
@@ -240,15 +241,12 @@ public struct ConfigStore: Sendable {
         do { try fm.moveItem(at: stage, to: new) }
         catch CocoaError.fileWriteFileExists { return }
     }
-    public func load() -> AppConfig {
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode(AppConfig.self, from: data)
-        else {
-            return .default
-        }
-        return decoded
+    package func readConfig() throws -> AppConfig {
+        do { return try JSONDecoder().decode(AppConfig.self, from: Data(contentsOf: fileURL)) }
+        catch CocoaError.fileReadNoSuchFile { return .default }
     }
+
+    public func load() -> AppConfig { (try? readConfig()) ?? .default }
 
     public func save(_ config: AppConfig) throws {
         let dir = fileURL.deletingLastPathComponent()
@@ -256,8 +254,14 @@ public struct ConfigStore: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(config)
-        try data.write(to: fileURL, options: [.atomic])
-        // Restrict permissions to owner read/write only (0600) because API keys may be stored locally.
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        // Never expose a plaintext temporary file, even in an existing shared directory.
+        let temp = dir.appending(path: ".config-\(UUID().uuidString)")
+        let fd = open(temp.path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+        guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        defer { unlink(temp.path) }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try file.write(contentsOf: data)
+        try file.close()
+        guard rename(temp.path, fileURL.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
 }

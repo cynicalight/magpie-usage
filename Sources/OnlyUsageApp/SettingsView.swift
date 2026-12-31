@@ -18,7 +18,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                if let bird = BrandIconLoader.trayBirdImage() { Image(nsImage: bird).accessibilityHidden(true) }
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 22, height: 22).accessibilityHidden(true)
                 Text("Only Usage").fontWeight(.semibold)
             }.frame(height: titleHeight)
             pages
@@ -77,7 +77,6 @@ struct SettingsView: View {
 
     private var preview: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Menu Bar Preview").font(.system(size: 12, weight: .medium)).foregroundStyle(MagpieTheme.muted)
             GeometryReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
@@ -120,11 +119,7 @@ struct SettingsView: View {
                     .monospacedDigit().frame(width: 44, alignment: .trailing)
             }
             Divider()
-            Preference("Allowance reads", "Choose when to refresh local usage and API balances.") { cadence }
-            Divider()
-            Preference("Providers", "Manage subscriptions and API keys on this Mac.") {
-                Button("Manage providers") { section = .providers }.buttonStyle(MagpieButton(.secondary))
-            }
+            Preference("Refresh") { cadence }
         }
     }
 
@@ -136,8 +131,8 @@ struct SettingsView: View {
         let items = model.ordered(by: model.config.menuBarOrder)
         let visible = items.filter { model.config.hiddenMenuBarIDs?.contains($0.id) != true }
         return PreferenceList {
-            Preference("Allowances in the menu bar", "Select providers and drag the handles to reorder them.") {
-                if items.isEmpty { Button("Add a provider") { section = .providers }.buttonStyle(MagpieButton(.primary)) }
+            if items.isEmpty {
+                Preference("Providers") { PanelAction(symbol: "plus", title: "Add a provider") { section = .providers } }
             }
             ReorderRows(items: items, move: { model.move($0, to: $1, in: \.menuBarOrder) }, kind: \.kind, name: \.displayName) { item, grip in
                 VStack(spacing: 0) {
@@ -154,7 +149,7 @@ struct SettingsView: View {
             }
             if !visible.isEmpty {
                 Divider()
-                Preference("Menu bar logos", "Show each logo before its numbers, or separate numbers with a thin line.") {
+                Preference("Menu bar") {
                     Segments(options: ["Both", "Logos", "Numbers"], value: Binding(get: {
                         !model.config.showMenuBarPercentage ? "Logos" : model.config.menuBarNumbersOnly == true ? "Numbers" : "Both"
                     }, set: {
@@ -165,23 +160,21 @@ struct SettingsView: View {
                 }
                 if visible.contains(where: { $0.kind == .claudeCode }), model.config.menuBarNumbersOnly != true {
                     Divider()
-                    Preference("Menu bar Claude logo") {
+                    Preference("Claude logo") {
                         Segments(options: [false, true], value: flag(\.menuBarAnthropicLogo), title: { $0 ? "Anthropic" : "Claude" })
                     }
                 }
                 Divider()
-                Preference("Menu bar magpie icon") { onOff(\.menuBarBird) }
+                Preference("App icon") { onOff(\.menuBarBird) }
                 if model.config.showMenuBarPercentage {
                     Divider()
-                    Preference("Menu bar pace", "Show the difference from an even pace beside each allowance.") { onOff(\.menuBarPace) }
+                    Preference("Pace") { onOff(\.menuBarPace) }
                 }
             }
             Divider()
-            Preference("Allowance display", "How much of each window is used or left, in the panel and the menu bar.") {
+            Preference("Allowance") {
                 Segments(options: [PercentageDisplayMode.used, .remaining], value: binding(\.percentageMode), title: { $0 == .used ? "Used" : "Left" })
             }
-            Divider()
-            Preference("Allowance reads") { cadence }
         }
     }
 
@@ -207,7 +200,7 @@ struct SettingsView: View {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable().frame(width: 56, height: 56).accessibilityHidden(true)
                     .padding(.leading, 12).padding(.vertical, 8)
-                Preference("Only Usage", "Read-only usage and balance monitoring. No gateway or telemetry.") {
+                Preference("Only Usage") {
                     Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                 }
             }
@@ -222,9 +215,9 @@ struct SettingsView: View {
     }
 
     private func file(_ title: String, _ url: URL) -> some View {
-        Preference(title, (url.path as NSString).abbreviatingWithTildeInPath) {
+        Preference(title) {
             PanelAction(symbol: "folder", title: "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-        }
+        }.help((url.path as NSString).abbreviatingWithTildeInPath)
     }
 }
 
@@ -292,17 +285,13 @@ struct PreferenceList<Content: View>: View {
 
 private struct Preference<Control: View>: View {
     let name: String
-    let detail: String?
     let control: Control
-    init(_ name: String, _ detail: String? = nil, @ViewBuilder control: () -> Control) {
-        self.name = name; self.detail = detail; self.control = control()
+    init(_ name: String, @ViewBuilder control: () -> Control) {
+        self.name = name; self.control = control()
     }
     var body: some View {
         HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name).fontWeight(.medium)
-                if let detail { Text(detail).font(.system(size: 11.5)).foregroundStyle(MagpieTheme.fg2) }
-            }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            Text(name).fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
             control.fixedSize()
         }.padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 12).frame(minHeight: 48)
     }

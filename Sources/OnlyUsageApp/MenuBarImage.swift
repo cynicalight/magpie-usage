@@ -22,16 +22,16 @@ enum MenuBarImage {
 
     @MainActor private static var glyphs: [ProviderIcon: Glyph] = [:]
 
-    @MainActor static func render(_ cells: [MenuBarCell], showBird: Bool) -> NSImage? {
-        guard !cells.isEmpty else { return BrandIconLoader.trayBirdImage() }
+    @MainActor static func render(_ cells: [MenuBarCell], showIcon: Bool) -> NSImage? {
+        guard !cells.isEmpty else { return BrandIconLoader.trayIcon }
         let height = NSStatusBar.system.thickness
         var logos: [(CGImage, CGRect)] = []
         var rows: [Row] = []
         var separators: [CGRect] = []
         var x: CGFloat = 0
-        if showBird, let bird = BrandIconLoader.trayBirdImage()?.cgImage(forProposedRect: nil, context: nil, hints: nil) {
-            logos.append((bird, CGRect(x: 0, y: 0, width: height, height: height)))
-            x = height + 2
+        if showIcon, let icon = BrandIconLoader.trayIcon.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            logos.append((icon, CGRect(x: 0, y: (height - 18) / 2, width: 18, height: 18)))
+            x = 20
         }
         for (index, cell) in cells.enumerated() {
             if cell.plain {

@@ -154,7 +154,7 @@ struct QuickPanelView: View {
                 Spacer(minLength: 2)
                 if model.refreshingIDs.contains(item.id) { ProgressView().controlSize(.small) }
                 else {
-                    Text("Temporarily unavailable — hover for details").font(.callout).foregroundStyle(MagpieTheme.panelLabel).fixedSize()
+                    Text("Temporarily unavailable").font(.callout).foregroundStyle(MagpieTheme.panelLabel).fixedSize()
                     Button { model.refreshSingle(id: item.id) } label: { Image(systemName: "arrow.clockwise") }.help("Refresh")
                 }
             }.padding(.horizontal, 8).help(item.failureReason)

@@ -11,6 +11,7 @@ struct ProvidersView: View {
     @State private var showOff = true
     @State private var query = ""
     @State private var masked = false
+    @State private var scanResult: String?
 
     private var entries: [ProviderGroup] {
         let items = ProviderKind.subscriptionKinds.map { kind in
@@ -35,7 +36,8 @@ struct ProvidersView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 if adding {
-                    Button("‹  Back to added  \(entries.count)") { toggleCatalog() }.buttonStyle(MagpieButton(.ghost)).keyboardShortcut("[", modifiers: .command)
+                    PanelAction(symbol: "chevron.left", title: "Back", size: 28, action: toggleCatalog)
+                        .keyboardShortcut("[", modifiers: .command)
                 }
                 HStack(spacing: 4) {
                     TextField(adding ? "Find a vendor" : "Find a provider", text: $query).focused($searching)
@@ -44,12 +46,23 @@ struct ProvidersView: View {
                     }
                 }.editorInput(focused: searching).frame(minWidth: 120, maxWidth: .infinity)
                 if !adding {
-                    Button { masked.toggle() } label: {
-                        Label(masked ? "Show accounts" : "Hide accounts", systemImage: masked ? "eye.slash" : "eye")
-                    }.buttonStyle(MagpieButton(.ghost)).fixedSize()
+                    PanelAction(symbol: "arrow.clockwise", title: "Rescan environment and restore removed keys", busy: model.scanningEnvironment, size: 28) {
+                        Task {
+                            let count = await model.scanEnvironment(restoreRemoved: true)
+                            scanResult = count == 0 ? "No new keys found." : "Added \(count) to Disabled providers."
+                            if count > 0 { query = ""; showOff = true }
+                        }
+                    }
+                    .disabled(!model.canScanEnvironment)
+                    .popover(isPresented: Binding(get: { scanResult != nil }, set: { if !$0 { scanResult = nil } })) {
+                        Text(scanResult ?? "").padding(12)
+                    }
+                    PanelAction(symbol: masked ? "eye.slash" : "eye", title: masked ? "Show accounts" : "Hide accounts", size: 28) {
+                        masked.toggle()
+                    }
                     Button { toggleCatalog() } label: {
-                        Label("Add a provider", systemImage: "plus")
-                    }.buttonStyle(MagpieButton(.primary)).fixedSize()
+                        Label("Add a provider", systemImage: "plus").labelStyle(.iconOnly)
+                    }.buttonStyle(MagpieButton(.primary)).fixedSize().help("Add a provider")
                 }
             }.padding(.horizontal, 16)
             EdgeScrollView {
@@ -102,7 +115,15 @@ struct ProvidersView: View {
             ReorderRows(items: accounts, move: moveProvider, kind: \.iconKind, name: \.effectiveDisplayName) { item, grip in
                 HStack(spacing: 12) {
                     grip.providerHandle(brand: item.brand).opacity(item.isEnabled ? 1 : 0.45)
-                    identity(item, balances: balances)
+                    Button { editor = item } label: {
+                        Text(masked ? item.kind.defaultDisplayName : item.effectiveDisplayName)
+                            .fontWeight(.medium).lineLimit(1).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain).opacity(item.isEnabled ? 1 : 0.55)
+                    if !masked, let balance = item.keys.lazy.compactMap({ balances[$0.id] }).first {
+                        let value = UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency)
+                        Text((balance.isSpendOnly ? "Spent " : "") + value).monospacedDigit().fixedSize()
+                    }
                     credential(item)
                     Toggle(item.effectiveDisplayName, isOn: Binding(get: { item.isEnabled }, set: { enabled in
                         var updated = item
@@ -110,7 +131,7 @@ struct ProvidersView: View {
                         if enabled { model.saveProvider(updated) } else { disabling = updated }
                     })).toggleStyle(MagpieToggle(monochrome: true))
                     PanelAction(symbol: "chevron.right", title: "Edit \(item.effectiveDisplayName)", size: 20) { editor = item }
-                }.padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 7).frame(minHeight: 49)
+                }.padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 6)
                 .overlay(alignment: .top) {
                     if item.id != accounts.first?.id { MagpieTheme.lineSoft.frame(height: 1) }
                 }
@@ -128,55 +149,12 @@ struct ProvidersView: View {
         }
     }
 
-    private func identity(_ item: ProviderGroup, balances: [String: BalanceSummary]) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Button { editor = item } label: {
-                HStack(spacing: 6) {
-                    Text(masked ? item.kind.defaultDisplayName : item.effectiveDisplayName).fontWeight(.medium)
-                    if !item.isEnabled { badge("Disabled") }
-                    if item.kind.category == .subscription { badge("Subscription") }
-                    else if item.kind != .customRelay || item.iconKind == .geminiCLI { badge("Pay-as-you-go") }
-                    Spacer(minLength: 0)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if item.kind.category == .apiBalance && !masked && !item.effectiveBaseURL.isEmpty {
-                HStack(spacing: 4) {
-                    CopyValue(value: item.effectiveBaseURL, title: "Base URL", host: subtitle(item))
-                    if let count = item.settings.modelIDs?.count {
-                        Text("· \(count) models").font(.system(size: 11.5)).foregroundStyle(MagpieTheme.muted)
-                    }
-                    if let balance = item.keys.lazy.compactMap({ balances[$0.id] }).first {
-                        let value = UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency)
-                        Text("· " + (balance.isSpendOnly ? "Spent " : "") + value)
-                            .font(.system(size: 11.5)).foregroundStyle(MagpieTheme.muted).layoutPriority(1)
-                    }
-                }
-            } else {
-                Text(subtitle(item)).font(.system(size: 11.5)).foregroundStyle(MagpieTheme.muted)
-            }
-        }.lineLimit(1).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
-            .background(Color.clear.contentShape(Rectangle()).onTapGesture { editor = item })
-            .opacity(item.isEnabled ? 1 : 0.55)
-    }
-
-    private func badge(_ text: String) -> some View {
-        Text(text).font(.system(size: 10)).foregroundStyle(MagpieTheme.muted).padding(.horizontal, 5)
-            .frame(height: 15).background(MagpieTheme.lineSoft, in: RoundedRectangle(cornerRadius: 4))
-    }
-
     @ViewBuilder private func credential(_ item: ProviderGroup) -> some View {
         if item.kind.category == .apiBalance, let first = item.keys.first {
             let label = item.keys.count > 1 ? "\(item.keys.count) keys" : first.shortCode
             CopyValue(value: first.value, title: item.keys.count > 1 ? "all keys" : "API key",
                       pill: masked ? "••••" : label, keys: item.keys)
                 .opacity(item.isEnabled ? 1 : 0.45)
-        } else {
-            Button { editor = item } label: {
-                HStack(spacing: 6) {
-                    Circle().fill(MagpieTheme.green).frame(width: 6, height: 6)
-                    Text("Local").font(.system(size: 11.5)).foregroundStyle(MagpieTheme.muted)
-                }.padding(.horizontal, 8).frame(width: 128, height: 22, alignment: .leading)
-            }.buttonStyle(MagpieButton(.tile)).opacity(item.isEnabled ? 1 : 0.45)
         }
     }
 
@@ -188,19 +166,6 @@ struct ProvidersView: View {
         model.saveConfig()
     }
 
-    private func subtitle(_ item: ProviderGroup) -> String {
-        if item.kind == .antigravity {
-            switch model.config.antigravitySourceMode {
-            case .auto: return "agy usage --json · passive statusLine"
-            case .cliOnly: return "agy usage --json"
-            case .statusLineOnly: return "Passive statusLine"
-            }
-        }
-        if item.kind.category == .subscription { return "CodexBar CLI" }
-        guard !masked, let url = URL(string: item.effectiveBaseURL), let host = url.host else { return "API key" }
-        return host + (url.port.map { ":\($0)" } ?? "")
-    }
-
     @ViewBuilder private var catalog: some View {
         let kinds = ProviderKind.allCases.filter { $0 != .customRelay && (query.isEmpty || $0.defaultDisplayName.localizedCaseInsensitiveContains(query)) }
         let custom = "Custom · API key / Access token · OpenAI-compatible · OneAPI · NewAPI · Relay · 自定义中转站"
@@ -208,10 +173,7 @@ struct ProvidersView: View {
             Button { editor = ProviderGroup(APIAccountConfig(kind: .customRelay, name: "")) } label: {
                 HStack(spacing: 10) {
                     ProviderBrandIconView(kind: .customRelay, size: 20)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Custom · API key or access token").fontWeight(.medium)
-                        Text("OpenAI-compatible relay, OneAPI or NewAPI").font(.system(size: 11.5)).foregroundStyle(MagpieTheme.muted)
-                    }
+                    Text("Custom provider").fontWeight(.medium)
                     Spacer()
                     Image(systemName: "plus").foregroundStyle(MagpieTheme.muted)
                 }.padding(10).background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 10))
@@ -376,8 +338,8 @@ struct ProviderEditor: View {
     private var card: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Button("‹ Providers", action: cancel)
-                    .buttonStyle(MagpieButton(.ghost)).padding(.leading, -7).keyboardShortcut("[", modifiers: .command)
+                PanelAction(symbol: "chevron.left", title: "Back", action: cancel)
+                    .padding(.leading, -7).keyboardShortcut("[", modifiers: .command)
                 if initial.kind == .customRelay && new && draft.icon == nil {
                     Image(systemName: "cube").font(.system(size: 16)).foregroundStyle(MagpieTheme.fg2)
                 } else {
@@ -388,7 +350,8 @@ struct ProviderEditor: View {
                 Spacer()
                 if !new {
                     if api, let site = initial.website, let host = site.host {
-                        Link("\(host) ↗", destination: site).font(.system(size: 12)).foregroundStyle(MagpieTheme.accent).lineLimit(1)
+                        Link(destination: site) { Image(systemName: "arrow.up.right.square") }
+                            .accessibilityLabel(host).help(host)
                     }
                     Toggle("Enabled", isOn: Binding(get: { draft.isEnabled }, set: { enabled in
                         if !enabled && initial.isEnabled { confirmation = .disable }
@@ -409,10 +372,7 @@ struct ProviderEditor: View {
             }
             HStack(spacing: 5) {
                 if api && !new {
-                    Button { confirmation = .remove } label: {
-                        Text("Remove…").foregroundStyle(MagpieTheme.red)
-                    }.buttonStyle(MagpieButton(.ghost)).padding(.leading, -7)
-                    CopyValue(value: "", title: "all keys", keys: keys)
+                    PanelAction(symbol: "trash", title: "Remove provider") { confirmation = .remove }
                 }
                 Spacer()
                 if api {
@@ -542,7 +502,7 @@ struct ProviderEditor: View {
                     Toggle("Skip TLS certificate verification", isOn: Binding(
                         get: { draft.insecureSkipVerify == true }, set: { draft.insecureSkipVerify = $0 ? true : nil }
                     )).toggleStyle(MagpieToggle(checkbox: true))
-                    Text("Only on trusted networks. An attacker could intercept your API key.")
+                    Text("Unverified servers can steal your API key.")
                         .font(.caption).foregroundStyle(MagpieTheme.muted).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -576,21 +536,20 @@ struct ProviderEditor: View {
                     } label: {
                         Image(systemName: key.enabled ? "checkmark.circle.fill" : "circle").font(.system(size: 16))
                     }.accessibilityLabel(key.enabled ? "Disable key" : "Enable key")
+                    .help(key.enabled ? "Disable key" : "Enable key")
                     Button { editingKey = editing ? nil : id } label: {
                         Text(key.name.isEmpty ? "API key" : key.name).fontWeight(.medium).lineLimit(1)
                     }
                     Text(key.shortCode).font(.system(size: 11, design: .monospaced)).foregroundStyle(MagpieTheme.muted)
                         .padding(.horizontal, 6).frame(height: 19).background(MagpieTheme.lineSoft, in: RoundedRectangle(cornerRadius: 5))
-                    CopyValue(value: key.value, title: "API key", icon: true)
+                    CopyValue(value: key.value, title: "API key")
                     PanelAction(symbol: editing ? "checkmark" : "pencil", title: editing ? "Done" : "Edit key", size: 22) {
                         editingKey = editing ? nil : id
                     }
                     Spacer(minLength: 0)
-                    Button(key.enabled ? "Disable" : "Enable") {
-                        if key.enabled { confirmation = .disableKey(id) } else { key.enabled = true }
-                    }.buttonStyle(MagpieButton(.ghost))
-                    Button("Remove") { confirmation = keys.count == 1 ? .remove : .removeKey(id) }
-                        .buttonStyle(MagpieButton(.ghost))
+                    PanelAction(symbol: "trash", title: "Remove key", size: 22) {
+                        confirmation = keys.count == 1 ? .remove : .removeKey(id)
+                    }
                 }.frame(minHeight: 39).padding(.horizontal, 10)
                 if editing {
                     VStack(spacing: 6) {
@@ -600,16 +559,15 @@ struct ProviderEditor: View {
                 }
                 MagpieTheme.lineSoft.frame(height: 1)
             }
-            Button {
-                let key = ProviderGroup.Key()
-                keys.append(key)
-                editingKey = key.id
-            } label: {
-                Label("Add another key", systemImage: "plus.circle").frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                    .padding(.horizontal, 10).contentShape(Rectangle())
-            }.buttonStyle(MagpieButton(.tile))
-            MagpieTheme.lineSoft.frame(height: 1)
-            CopyValue(value: "", title: "all keys", keys: keys, copyAll: true)
+            HStack {
+                PanelAction(symbol: "plus", title: "Add another key") {
+                    let key = ProviderGroup.Key()
+                    keys.append(key)
+                    editingKey = key.id
+                }
+                Spacer()
+                if keys.count > 1 { CopyValue(value: "", title: "all keys", keys: keys) }
+            }.padding(.horizontal, 10).frame(height: 36)
         }
         .background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(MagpieTheme.line, lineWidth: 1).allowsHitTesting(false))
@@ -650,8 +608,6 @@ struct ProviderEditor: View {
                         ProviderField("Balance path", format.defaultPath, Binding(get: { draft.relayPath ?? "" }, set: { draft.relayPath = $0 }), fallback: format.defaultPath)
                         if draft.validBaseURL && draft.relayEndpoint(format) == nil {
                             Text("Enter a path starting with /, not a URL.").font(.caption).foregroundStyle(MagpieTheme.red)
-                        } else if format == .billing {
-                            Text("Reads /subscription and /usage under this prefix.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -704,12 +660,9 @@ struct ProviderEditor: View {
     }
 
     @ViewBuilder private var subscriptionFields: some View {
-        GridRow {
-            fieldLabel("Accounts")
-            Text(initial.kind == .antigravity ? "Read the current local account with agy usage --json or a passive statusLine snapshot." : "Reads the account signed in to \(initial.kind.defaultDisplayName) through the local CodexBar CLI.")
-                .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-        }
-        if initial.kind == .antigravity {
+        if initial.kind != .antigravity {
+            GridRow { fieldLabel("Source"); Text("CodexBar") }
+        } else {
             GridRow {
                 fieldLabel("Source")
                 Segments(options: AntigravitySourceMode.allCases, value: $source, title: {
@@ -774,9 +727,9 @@ private struct ProviderField: View {
                 else { TextField(hint, text: $value) }
             }.focused($focused).accessibilityLabel(title).editorInput(focused: focused)
             if hideable {
-                Button(concealed ? "Show" : "Hide") { concealed.toggle() }
-                    .buttonStyle(MagpieButton(.ghost)).fixedSize()
-                    .accessibilityLabel((concealed ? "Show " : "Hide ") + title)
+                PanelAction(symbol: concealed ? "eye" : "eye.slash", title: (concealed ? "Show " : "Hide ") + title) {
+                    concealed.toggle()
+                }
             }
             if !value.isEmpty || !fallback.isEmpty {
                 CopyValue(value: value.isEmpty ? fallback : value, title: title)
@@ -800,10 +753,7 @@ private struct CopyValue: View {
     let value: String
     let title: String
     var pill: String?
-    var host: String?
     var keys: [ProviderGroup.Key] = []
-    var icon = false
-    var copyAll = false
     @State private var copied: Bool?
     @State private var reset: Task<Void, Never>?
 
@@ -817,11 +767,7 @@ private struct CopyValue: View {
                 if !Task.isCancelled { copied = nil }
             }
         } label: {
-            if copyAll {
-                Label(copied == nil ? "Copy all (\(keys.count) \(keys.count == 1 ? "key" : "keys"))" : label,
-                      systemImage: copied == true ? "checkmark.circle" : "doc.on.doc")
-                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading).padding(.horizontal, 10)
-            } else if icon {
+            if pill == nil {
                 Image(systemName: copied.map { $0 ? "checkmark" : "exclamationmark.triangle" } ?? "doc.on.doc")
                     .font(.system(size: 12)).frame(width: 22, height: 22)
                     .foregroundStyle(copied == true ? MagpieTheme.green : MagpieTheme.muted)
@@ -831,12 +777,6 @@ private struct CopyValue: View {
                     Text(copied == nil ? pill : label).font(.system(size: 11, design: .monospaced))
                     Spacer(minLength: 0)
                 }.lineLimit(1).padding(.horizontal, 8).frame(width: 128, height: 22)
-            } else {
-                Text(copied == nil ? host ?? "Copy" : label)
-                    .font(.system(size: host == nil ? 12 : 11.5))
-                    .foregroundStyle(copied.map { $0 ? MagpieTheme.green : MagpieTheme.red } ?? MagpieTheme.muted)
-                    .frame(width: host == nil ? 54 : nil, height: host == nil ? 22 : nil)
-                    .lineLimit(1)
             }
         }.buttonStyle(MagpieButton(.icon))
         .accessibilityLabel(label).help(label).disabled(keys.isEmpty ? value.isEmpty : keys.contains { $0.value.isEmpty })

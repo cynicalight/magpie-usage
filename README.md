@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Sources/OnlyUsageApp/Resources/AppIcon.iconset/icon_256x256.png" width="112" height="112" alt="">
+  <img src="assets/app-icon.png" width="112" height="112" alt="">
 </p>
 <h1 align="center">Only Usage</h1>
 <p align="center">Track AI quotas and API balances in a native macOS Liquid Glass menu bar panel.<br>Read-only monitoring, no proxy or gateway, no telemetry.</p>
@@ -40,7 +40,17 @@ To run the tests, use `swift test -Xswiftc -warnings-as-errors`. Omit `--install
 
 ## Set up a provider
 
-Open **Providers → Add a provider**. Enter the base URL and key, then use **Test** before saving. Click a masked key or host in the list to copy its full value. A key count copies all keys, one per line. Select a provider in the panel to refresh individual accounts.
+In **Providers**, click **+**. Enter the base URL and key, then use **Test** before saving. Click a masked key to copy it, or a key count to copy all keys, one per line. Right-click a row to copy the base URL. Select a provider in the panel to refresh individual accounts.
+
+### Environment keys
+
+At launch, Only Usage checks the process environment and literal `export NAME=value` lines in `~/.zshrc`, `~/.zprofile`, `~/.bashrc` and `~/.bash_profile`. It does not run your shell or expand expressions. Process values take precedence.
+
+The app recognizes `*_API_KEY` for `OPENAI`, `ANTHROPIC`, `DEEPSEEK`, `OPENROUTER`, `MOONSHOT`, `KIMI`, `SILICONFLOW`, `MINIMAX`, `GEMINI`, `GOOGLE`, `ZHIPU`, `QWEN`, `AIHUBMIX` and `ARK`. It saves new keys locally under **Disabled providers**. Check the destination before enabling a key, especially if you use a relay.
+
+Existing keys are skipped regardless of their names. Local fingerprints prevent removed imports from returning at startup. Use the circular arrow beside the Providers search field to rescan and restore removed keys.
+
+### Balance support
 
 | Provider | Report |
 | --- | --- |
@@ -90,7 +100,7 @@ Only Usage processes local logs on your Mac and never uploads conversations. It 
 - On first launch, if the new directory is absent, Only Usage copies the most recent predecessor’s configuration, history and icons. It leaves the source intact and never merges into an existing directory.
 - TLS verification is on by default. **Skip TLS** applies only to the base URL host and port. An impersonator could read your key if you disable verification.
 
-## Credits & license
+## Credits & acknowledgments
 
 Only Usage © 2026 cynicalight is distributed under the [GNU GPL-3.0 License](LICENSE). Original notices are in [LICENSES](LICENSES/).
 
@@ -100,4 +110,4 @@ Only Usage © 2026 cynicalight is distributed under the [GNU GPL-3.0 License](LI
 | [yetone/magpie](https://github.com/yetone/magpie) | [MIT](LICENSES/magpie-MIT.txt) | Menu bar logos and figures, pace ticks and diagonal curves, provider list and editor, balance and GLM probes, icons |
 | [steipete/CodexBar](https://github.com/steipete/CodexBar) | [MIT](LICENSES/CodexBar-MIT.txt) | Official CLI and passive `statusLine` approach to read-only Antigravity monitoring |
 
-The macOS [app icon](https://github.com/yetone/magpie/blob/fe47af5ce1f2f94c3c304fea131c9490cc1be8f3/build/darwin/magpie.icns), [tray renderer](https://github.com/yetone/magpie/blob/3ff573d5/internal/gui/trayimage_darwin.go) and [UI assets](https://github.com/yetone/magpie/tree/3ff573d5/internal/gui/assets) originate from Magpie (MIT, © 2026 yetone). Brand marks belong to their respective owners.
+The menu bar renderer and provider marks draw on Magpie’s [tray renderer](https://github.com/yetone/magpie/blob/3ff573d5/internal/gui/trayimage_darwin.go) and [UI assets](https://github.com/yetone/magpie/tree/3ff573d5/internal/gui/assets) (MIT, © 2026 yetone). Brand marks belong to their respective owners.

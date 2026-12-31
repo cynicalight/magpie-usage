@@ -169,6 +169,7 @@ final class OnlyUsageAppMain: NSObject, NSApplicationDelegate {
             }
         }
         vm.refreshAll()
+        Task { _ = await vm.scanEnvironment() }
     }
 
     private func applyAppearance(_ mode: AppAppearance) {
@@ -286,14 +287,14 @@ final class OnlyUsageAppMain: NSObject, NSApplicationDelegate {
     // MARK: - Menu bar provider
 
     private var lastCells: [MenuBarCell]?
-    private var lastBird = false
+    private var lastShowIcon = false
 
     private func applyStatusBarState(_ cells: [MenuBarCell]) {
-        let bird = viewModel?.config.menuBarBird == true
-        guard let button = statusItem?.button, cells != lastCells || bird != lastBird else { return }
+        let showIcon = viewModel?.config.menuBarBird == true
+        guard let button = statusItem?.button, cells != lastCells || showIcon != lastShowIcon else { return }
         lastCells = cells
-        lastBird = bird
-        let image = MenuBarImage.render(cells, showBird: bird)
+        lastShowIcon = showIcon
+        let image = MenuBarImage.render(cells, showIcon: showIcon)
         button.image = image
         viewModel?.menuBarImage = image
         button.imagePosition = .imageOnly

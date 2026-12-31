@@ -100,6 +100,8 @@ final class UsageViewModel {
     let historyStore: UsageHistoryStore
     private let apiClient = APIBalanceClient()
     private var savedConfig: AppConfig
+    private(set) var scanningEnvironment = false
+    private(set) var canScanEnvironment: Bool
     private var autoRefreshTask: Task<Void, Never>?
     var onStatusBarUpdate: (@MainActor ([MenuBarCell]) -> Void)?
     var onAppearanceChange: (@MainActor (AppAppearance) -> Void)?
@@ -110,12 +112,24 @@ final class UsageViewModel {
     ) async {
         self.configStore = configStore
         self.historyStore = historyStore
-        let initial = await Task.detached { configStore.load() }.value
+        let loaded = await Task.detached { try? configStore.readConfig() }.value
+        canScanEnvironment = loaded != nil
+        let initial = loaded ?? .default
         await BrandIconLoader.preload(initial.apiAccounts, store: configStore)
         self.config = initial
         self.savedConfig = initial
         syncSnapshotsWithConfig()
         scheduleAutoRefresh()
+    }
+
+    func scanEnvironment(restoreRemoved: Bool = false) async -> Int {
+        guard canScanEnvironment, !scanningEnvironment else { return 0 }
+        scanningEnvironment = true
+        defer { scanningEnvironment = false }
+        let candidates = await Task.detached(priority: .utility) { EnvironmentKeys.scan() }.value
+        let count = config.importEnvironment(candidates, restoreRemoved: restoreRemoved)
+        if count > 0 { saveConfig() }
+        return count
     }
 
     func ordered(by order: [String]?) -> [ProviderSnapshot] {

@@ -139,21 +139,18 @@ struct IconPicker: View {
             HStack(spacing: 4) { Text("Get icon"); Image(systemName: "chevron.down").font(.caption2) }
         }.popover(isPresented: $menu, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Icon").font(.caption).foregroundStyle(MagpieTheme.muted).padding(.horizontal, 9).padding(.vertical, 4)
                 option("Auto", "Use the site’s icon from the Base URL") { pending = .automatic }
                 option("Image or website URL…", "A picture’s address, or a site whose icon to use") { reset(); asking = true }
                 option("Letter icon", "The name’s first letter on a colored tile") { pending = .letter(draft.effectiveDisplayName) }
-            }.padding(6).frame(width: 286)
+            }.padding(6).frame(width: 184)
         }
     }
 
     private func option(_ title: String, _ note: String, action: @escaping () -> Void) -> some View {
         Button { action(); menu = false } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .medium))
-                Text(note).font(.system(size: 11)).foregroundStyle(MagpieTheme.muted)
-            }.padding(.horizontal, 9).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
-        }.buttonStyle(MagpieButton(.tile))
+            Text(title).padding(.horizontal, 9).padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(MagpieButton(.tile)).help(note)
     }
 
     @ViewBuilder private var presets: some View {

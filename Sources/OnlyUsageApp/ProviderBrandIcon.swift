@@ -2,7 +2,7 @@ import AppKit
 import OnlyUsageCore
 import SwiftUI
 
-/// Loads crisp bundled vector PDF brand icons (and the Magpie tray bird silhouette)
+/// Loads crisp bundled vector PDF brand icons
 /// with automatic Light/Dark mode template tinting for monochrome logos.
 enum BrandIconLoader {
     private static func iconURL(named fileName: String) -> URL? {
@@ -68,7 +68,7 @@ enum BrandIconLoader {
     @MainActor static func prepare() async {
         resources = await Task.detached {
             var files: [String: Data] = [:]
-            for file in ProviderKind.allCases.map({ resourceSpec(for: $0).fileName }) + ["tray-magpie.png", "zhipu.svg"] {
+            for file in ProviderKind.allCases.map({ resourceSpec(for: $0).fileName }) + ["zhipu.svg"] {
                 if let url = iconURL(named: file) { files[file] = try? Data(contentsOf: url) }
             }
             if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
@@ -97,22 +97,20 @@ enum BrandIconLoader {
         return image
     }
 
-    @MainActor static func trayBirdImage() -> NSImage? { bird }
-    @MainActor private static let bird: NSImage? = {
-        if let data = resources.removeValue(forKey: "tray-magpie.png"),
-           let image = NSImage(data: data)
-        {
-            image.size = NSSize(width: 17, height: 17)
-            image.isTemplate = true
-            return image
+    @MainActor static let trayIcon: NSImage = {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            NSColor.black.setStroke()
+            let ring = NSBezierPath()
+            ring.appendArc(withCenter: NSPoint(x: 9, y: 9), radius: 6.6, startAngle: 90, endAngle: -144, clockwise: true)
+            ring.lineWidth = 2.2
+            ring.lineCapStyle = .round
+            ring.move(to: NSPoint(x: 1, y: 9))
+            ring.line(to: NSPoint(x: 4, y: 9))
+            ring.stroke()
+            return true
         }
-        if let symbol = NSImage(systemSymbolName: "bird.fill", accessibilityDescription: "Only Usage") {
-            let cfg = NSImage.SymbolConfiguration(pointSize: 13.5, weight: .semibold)
-            let img = symbol.withSymbolConfiguration(cfg) ?? symbol
-            img.isTemplate = true
-            return img
-        }
-        return nil
+        image.isTemplate = true
+        return image
     }()
 }
 
