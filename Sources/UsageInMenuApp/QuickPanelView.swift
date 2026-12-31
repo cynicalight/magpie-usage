@@ -11,7 +11,6 @@ extension View {
 
 struct QuickPanelView: View {
     let model: UsageViewModel
-    let onClose: () -> Void
     let onOpenSettings: () -> Void
     @State private var selected: String?
     @State private var clippedEdges: Edge.Set = []
@@ -26,14 +25,6 @@ struct QuickPanelView: View {
         }
         let current = visible.first { $0.id == selected }
         VStack(spacing: 14) {
-            HStack(spacing: 9) {
-                Button { selected = nil } label: {
-                    Label("Back", systemImage: "chevron.left").padding(.horizontal, 11).frame(height: 28).contentShape(Capsule())
-                }.glassEffect(.regular.interactive()).disabled(current == nil)
-                Spacer()
-                circle(model.pinned ? "pin.fill" : "pin", model.pinned ? "Unpin" : "Pin") { model.pinned.toggle() }
-                circle("chevron.up", "Collapse", action: onClose)
-            }
             HStack(spacing: 8) {
                 Button { selected = nil } label: {
                     Label("Overview", systemImage: "line.3.horizontal.circle.fill").padding(.horizontal, 10).frame(height: 28).contentShape(Capsule())
@@ -70,7 +61,7 @@ struct QuickPanelView: View {
                 }
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: current == nil ? 10 : 16) {
                     if let current { detail(current) }
                     else { overview(visible) }
                 }.padding(.vertical, 8).padding(.horizontal, 2).frame(maxWidth: .infinity, alignment: .leading)
@@ -78,6 +69,7 @@ struct QuickPanelView: View {
             HStack(spacing: 9) {
                 Text("\(visible.count) \(visible.count == 1 ? "source" : "sources")").fontWeight(.semibold).padding(.leading, 7)
                 Spacer()
+                circle(model.pinned ? "pin.fill" : "pin", model.pinned ? "Unpin" : "Pin") { model.pinned.toggle() }
                 if model.isRefreshing { ProgressView().controlSize(.small).frame(width: 28, height: 28) }
                 else {
                     circle("arrow.clockwise", "Refresh") {
@@ -133,20 +125,19 @@ struct QuickPanelView: View {
         let balances = items.filter(\.isBalanceCard)
         if !quotas.isEmpty { QuotaGrid(model: model, items: quotas) { selected = $0 } }
         if !balances.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Balances").fontWeight(.semibold).padding(.leading, 4)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 10, alignment: .top)], spacing: 9) {
-                    ForEach(balances) { item in
-                        AllowanceCard(model: model, snapshot: item, balanceOnly: true).equatable()
-                            .onTapGesture { selected = item.id }
-                    }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 10, alignment: .top)], spacing: 9) {
+                ForEach(balances) { item in
+                    AllowanceCard(model: model, snapshot: item, balanceOnly: true).equatable()
+                        .onTapGesture { selected = item.id }
                 }
             }
         }
         ForEach(items.filter { $0.windows.isEmpty && !$0.isBalanceCard }) { item in
             HStack(spacing: 8) {
-                mark(item, size: 15)
-                Text(item.displayName).lineLimit(1).truncationMode(.middle).onTapGesture { selected = item.id }
+                HStack(spacing: 6) {
+                    mark(item, size: 15).help(item.providerName).accessibilityLabel(item.providerName)
+                    Text(item.accountLabel ?? item.displayName).lineLimit(1).truncationMode(.tail)
+                }.contentShape(Rectangle()).onTapGesture { selected = item.id }
                 Spacer(minLength: 2)
                 if model.refreshingIDs.contains(item.id) { ProgressView().controlSize(.small) }
                 else {
@@ -168,7 +159,7 @@ struct QuickPanelView: View {
                 Button(model.config.percentageMode == .remaining ? "Left" : "Used", action: model.togglePercentageMode).buttonStyle(.glass)
             }
         }.padding(.horizontal, 6)
-        AllowanceCard(model: model, snapshot: item, balanceOnly: item.isBalanceCard).equatable()
+        AllowanceCard(model: model, snapshot: item, balanceOnly: false).equatable()
         if let series = model.pacingSeries[item.id], !series.isEmpty { UsageCurveChartView(pacingSeries: series) }
         ForEach(item.windows) { window in
             HStack {

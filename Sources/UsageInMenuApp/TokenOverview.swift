@@ -21,24 +21,30 @@ struct TokenOverview: View {
     private let periods = [1, 7, 30, 365]
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Overview").fontWeight(.semibold).padding(.leading, 4)
+            statistics
+        }
+    }
+
+    private var statistics: some View {
         let today = Calendar.current.startOfDay(for: .now)
         let totals = periods.map { history.totals(days: $0, ending: today) }
-        VStack(alignment: .leading, spacing: 15) {
-            Text("Token overview").fontWeight(.semibold)
-            HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: 15) {
+            HStack(spacing: 12) {
                 ForEach(periods.indices, id: \.self) { i in
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(["1 day", "1 week", "1 month", "1 year"][i]).font(.callout).foregroundStyle(MagpieTheme.panelLabel)
                         let n = totals[i].values.reduce(0, +)
-                        Text(compact(n)).font(.system(size: 19, weight: .semibold)).help(n.formatted())
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        Text(compact(n)).font(.system(size: 18, weight: .semibold)).minimumScaleFactor(0.75).help(n.formatted())
+                    }.lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             HStack {
                 Text("Share by reporting source").foregroundStyle(MagpieTheme.panelLabel)
                 Spacer()
                 tabs(["1D", "1W", "1M", "1Y"], selection: $range)
-            }.padding(.top, 8)
+            }.padding(.top, 3)
             share(totals[range])
             HStack {
                 Text("Token activity").foregroundStyle(MagpieTheme.panelLabel)

@@ -55,13 +55,15 @@ struct AllowanceCard: View, Equatable {
     private func content(at date: Date) -> some View {
         Group {
             VStack(alignment: .leading, spacing: minimal && !balanceOnly ? 5 : 4) {
-                if balanceOnly {
-                    HStack(spacing: 6) {
-                        ProviderBrandIconView(kind: snapshot.kind, size: 14, brand: BrandIconLoader.custom(icon))
-                        Text(snapshot.providerName).lineLimit(1)
-                        refresh
-                    }
-                    if snapshot.accountLabel != nil { who }
+                if snapshot.isBalanceCard {
+                    HStack(spacing: 4) {
+                        ProviderBrandIconView(kind: snapshot.kind, size: 17, brand: BrandIconLoader.custom(icon))
+                            .help(snapshot.providerName).accessibilityLabel(snapshot.providerName)
+                        Spacer(minLength: 0)
+                        if let account = snapshot.accountLabel {
+                            Text(account).lineLimit(1).truncationMode(.tail).help(account)
+                        }
+                    }.frame(height: 17)
                 } else if snapshot.kind.category == .apiBalance && snapshot.status.isErrorOrUnavailable {
                     if snapshot.accountLabel != nil { who }
                     HStack(spacing: 3) {
@@ -202,10 +204,16 @@ struct AllowanceCard: View, Equatable {
             Text(UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency))
                 .font(.system(size: 15, weight: .semibold)).foregroundStyle(MagpieTheme.fg)
             if balance.isSpendOnly || balance.primaryLabel != "Balance" { Text(balance.primaryLabel) }
-        }
-        if let share = balance.remainingFraction { meter(share) }
-        ForEach(balance.breakdown) { part in
-            HStack(spacing: 6) { Text(part.label); Spacer(minLength: 0); Text(part.value).fontWeight(.semibold) }
+            if snapshot.isBalanceCard {
+                Spacer(minLength: 0)
+                refresh
+            }
+        }.lineLimit(1).minimumScaleFactor(0.75)
+        if !balanceOnly {
+            if let share = balance.remainingFraction { meter(share) }
+            ForEach(balance.breakdown) { part in
+                HStack(spacing: 6) { Text(part.label); Spacer(minLength: 0); Text(part.value).fontWeight(.semibold) }
+            }
         }
     }
 }

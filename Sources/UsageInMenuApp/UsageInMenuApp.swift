@@ -55,7 +55,7 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
     private var panel: GlassTrayPanel?
     private var settingsWindow: NSWindow?
     private var globalClickMonitor: Any?
-    private var localKeyMonitor: Any?
+    private var localDismissMonitor: Any?
     private var viewModel: UsageViewModel?
     private var showOnReady = !CommandLine.arguments.contains("--silent")
 
@@ -160,8 +160,7 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         p.hidesOnDeactivate = false
 
-        let root = QuickPanelView(model: vm, onClose: { [weak self] in self?.closePanel() },
-                                  onOpenSettings: { [weak self] in self?.openSettings() })
+        let root = QuickPanelView(model: vm, onOpenSettings: { [weak self] in self?.openSettings() })
         p.appearance = NSApp.appearance
         p.install(root)
         self.panel = p
@@ -210,10 +209,14 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
                 self?.closePanel()
             }
         }
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.keyCode == 53 { // Escape
-                self?.closePanel()
-                return nil
+        localDismissMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+            if event.type == .keyDown {
+                if event.keyCode == 53 {
+                    self?.closePanel()
+                    return nil
+                }
+            } else if let self, let window = event.window, window === self.settingsWindow, self.viewModel?.pinned != true {
+                self.closePanel()
             }
             return event
         }
@@ -224,9 +227,9 @@ final class UsageInMenuAppMain: NSObject, NSApplicationDelegate {
             NSEvent.removeMonitor(m)
             globalClickMonitor = nil
         }
-        if let m = localKeyMonitor {
+        if let m = localDismissMonitor {
             NSEvent.removeMonitor(m)
-            localKeyMonitor = nil
+            localDismissMonitor = nil
         }
     }
 

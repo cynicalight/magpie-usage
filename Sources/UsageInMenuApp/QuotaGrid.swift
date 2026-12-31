@@ -52,27 +52,21 @@ struct QuotaGrid: View {
         let mode = model.config.percentageMode
         let windows = item.windows.filter { !$0.disabled }.sorted { ($0.windowDurationSeconds ?? .infinity) < ($1.windowDurationSeconds ?? .infinity) }
         let series = model.pacingSeries[item.id] ?? []
-        return VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 5) {
-                if lifted { Image(systemName: "hand.draw") }
-                Text(item.displayName).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.75)
-                Spacer(minLength: 0)
-                if lifted { Text("Drag to reorder").font(.caption2).foregroundStyle(.secondary).fixedSize() }
-                else if item.id == items.first?.id {
-                    Text("Primary").font(.system(size: 10.5, weight: .semibold)).padding(.horizontal, 9).frame(height: 21)
-                        .background(.green.opacity(0.21), in: Capsule()).glassEffect(.regular)
-                }
-            }.frame(height: 21)
-            if item.kind == .antigravity {
-                let families = windows.reduce(into: [QuotaWindow]()) { result, window in
-                    if !result.contains(where: { group($0) == group(window) }) { result.append(window) }
-                }
-                HStack(spacing: 4) {
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .top, spacing: 6) {
+                ProviderBrandIconView(kind: item.kind, size: 22, brand: BrandIconLoader.custom(model.config.icon(for: item)))
+                    .frame(height: 58).help(item.displayName).accessibilityLabel(item.displayName)
+                if item.kind == .antigravity {
+                    let families = windows.reduce(into: [QuotaWindow]()) { result, window in
+                        if !result.contains(where: { group($0) == group(window) }) { result.append(window) }
+                    }
                     ForEach(families.prefix(2)) { window in
                         rings([window], mode: mode, label: group(window))
                     }
+                } else {
+                    rings(Array(windows.prefix(2)), mode: mode, label: nil)
                 }
-            } else { rings(Array(windows.prefix(2)), mode: mode, label: nil) }
+            }
             if let plan = item.badgeText, plan.contains("Expires") || plan.contains("Renews") {
                 Text(plan).font(.caption).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(MagpieTheme.panelLabel)
             }
@@ -82,8 +76,15 @@ struct QuotaGrid: View {
                 }
             }
         }
-        .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.primary.opacity(lifted ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 17)).panelTile()
+        .overlay(alignment: .top) {
+            if lifted {
+                Label("Drag to reorder", systemImage: "hand.draw").font(.caption2)
+                    .padding(.horizontal, 8).padding(.vertical, 3).glassEffect(.regular)
+                    .offset(y: -10).allowsHitTesting(false)
+            }
+        }
         .contextMenu {
             Button("Refresh") { model.refreshSingle(id: item.id) }
             Button("Show details") { select(item.id) }
@@ -99,7 +100,7 @@ struct QuotaGrid: View {
     }
 
     private func rings(_ windows: [QuotaWindow], mode: PercentageDisplayMode, label: String?) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 5) {
             ZStack {
                 ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
                     let value = window.share(mode) ?? 0
@@ -108,10 +109,12 @@ struct QuotaGrid: View {
                         Circle().stroke(MagpieTheme.fg.opacity(0.14), lineWidth: 5)
                         Circle().trim(from: 0, to: value).stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                             .rotationEffect(.degrees(-90)).shadow(color: color.opacity(0.46), radius: 2.5)
-                    }.padding(CGFloat(index) * 8 + 3)
+                    }.padding(CGFloat(index) * 7 + 3)
                 }
-                Text(UsageFormatters.formatPercentage(windows.first?.share(mode))).font(.system(size: windows.count > 1 ? 14 : 16, weight: .bold)).monospacedDigit()
-            }.frame(width: 66, height: 66)
+                Text(UsageFormatters.formatPercentage(windows.first?.share(mode)))
+                    .font(.system(size: windows.count > 1 ? 12 : 14, weight: .bold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, windows.count > 1 ? 13 : 6)
+            }.frame(width: 58, height: 58)
             HStack(spacing: 9) {
                 ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
                     HStack(spacing: 4) {
