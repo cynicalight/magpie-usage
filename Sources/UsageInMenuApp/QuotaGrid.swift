@@ -1,0 +1,135 @@
+import SwiftUI
+import UsageInMenuCore
+
+struct QuotaGrid: View {
+    let model: UsageViewModel
+    let items: [ProviderSnapshot]
+    let select: (String) -> Void
+    @Namespace private var grid
+    private final class Frames { var values: [String: CGRect] = [:] }
+    @State private var frames = Frames()
+    @GestureState private var drag: DragGesture.Value?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private func nearest(_ point: CGPoint) -> String? {
+        let rects = frames.values
+        func distance(_ item: ProviderSnapshot) -> Double {
+            guard let rect = rects[item.id] else { return .infinity }
+            return hypot(rect.midX - point.x, rect.midY - point.y)
+        }
+        return items.min { distance($0) < distance($1) }?.id
+    }
+
+    var body: some View {
+        let space = grid
+        let source = drag.flatMap { nearest($0.startLocation) }
+        let target = drag.flatMap { nearest($0.location) }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 3), spacing: 10) {
+            ForEach(items) { item in
+                let active = item.id == source
+                ZStack {
+                    if active || target == item.id {
+                        RoundedRectangle(cornerRadius: 17).strokeBorder(.primary.opacity(target == item.id ? 0.6 : 0.22), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    }
+                    tile(item, lifted: active)
+                        .contentShape(Rectangle()).onTapGesture { select(item.id) }
+                        .offset(active ? drag?.translation ?? .zero : .zero)
+                }
+                .zIndex(active ? 2 : 0)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frames.values[item.id] = $0 }
+                .accessibilityAction(named: "Open details") { select(item.id) }
+            }
+        }.coordinateSpace(name: grid)
+        .simultaneousGesture(DragGesture(minimumDistance: 5, coordinateSpace: .named(grid))
+            .updating($drag) { value, state, _ in state = value }
+            .onEnded { value in
+                guard let from = nearest(value.startLocation), let to = nearest(value.location), from != to else { return }
+                withAnimation(reduceMotion ? nil : .snappy(duration: 0.23)) { model.move(from, to: to, in: \.panelOrder) }
+            })
+    }
+
+    private func tile(_ item: ProviderSnapshot, lifted: Bool) -> some View {
+        let mode = model.config.percentageMode
+        let windows = item.windows.filter { !$0.disabled }.sorted { ($0.windowDurationSeconds ?? .infinity) < ($1.windowDurationSeconds ?? .infinity) }
+        let series = model.pacingSeries[item.id] ?? []
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 5) {
+                if lifted { Image(systemName: "hand.draw") }
+                Text(item.displayName).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 0)
+                if lifted { Text("Drag to reorder").font(.caption2).foregroundStyle(.secondary).fixedSize() }
+                else if item.id == items.first?.id {
+                    Text("Primary").font(.system(size: 10.5, weight: .semibold)).padding(.horizontal, 9).frame(height: 21)
+                        .background(.green.opacity(0.23), in: Capsule()).glassEffect(.clear)
+                }
+            }.frame(height: 21)
+            if item.kind == .antigravity {
+                let families = windows.reduce(into: [QuotaWindow]()) { result, window in
+                    if !result.contains(where: { group($0) == group(window) }) { result.append(window) }
+                }
+                HStack(spacing: 4) {
+                    ForEach(families.prefix(2)) { window in
+                        rings([window], mode: mode, label: group(window))
+                    }
+                }
+            } else { rings(Array(windows.prefix(2)), mode: mode, label: nil) }
+            if let plan = item.badgeText, plan.contains("Expires") || plan.contains("Renews") {
+                Text(plan).font(.caption).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.secondary)
+            }
+            if model.config.panelCompact != true {
+                ForEach(series) { pace in
+                    CycleSpark(series: pace, mode: mode)
+                }
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.primary.opacity(lifted ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 17)).panelTile()
+        .contextMenu {
+            Button("Refresh") { model.refreshSingle(id: item.id) }
+            Button("Show details") { select(item.id) }
+            Button(mode == .remaining ? "Show used" : "Show remaining", action: model.togglePercentageMode)
+        }
+    }
+
+    private func group(_ window: QuotaWindow) -> String {
+        let name = window.shortName.lowercased()
+        if name.contains("gemini") { return "Gemini" }
+        if name.contains("claude") || name.contains("gpt") { return "Claude/GPT" }
+        return window.title
+    }
+
+    private func rings(_ windows: [QuotaWindow], mode: PercentageDisplayMode, label: String?) -> some View {
+        VStack(spacing: 8) {
+            ZStack {
+                ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
+                    let value = window.share(mode) ?? 0
+                    let color = ringColor(window)
+                    ZStack {
+                        Circle().stroke(.primary.opacity(0.105), lineWidth: 5)
+                        Circle().trim(from: 0, to: value).stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                            .rotationEffect(.degrees(-90)).shadow(color: color.opacity(0.46), radius: 2.5)
+                    }.padding(CGFloat(index) * 8 + 3)
+                }
+                Text(UsageFormatters.formatPercentage(windows.first?.share(mode))).font(.system(size: windows.count > 1 ? 14 : 16, weight: .bold)).monospacedDigit()
+            }.frame(width: 66, height: 66)
+            HStack(spacing: 9) {
+                ForEach(Array(windows.enumerated()), id: \.element.id) { index, window in
+                    HStack(spacing: 4) {
+                        if windows.count > 1 {
+                            if index == 0 { Circle().strokeBorder(ringColor(window), lineWidth: 1.4).frame(width: 7, height: 7) }
+                            else { Circle().fill(ringColor(window)).frame(width: 6, height: 6) }
+                        }
+                        Text(label ?? (window.windowDurationSeconds == 604800 ? "Weekly" : window.shortName))
+                    }.help(window.shortName + ": " + UsageFormatters.formatPercentage(window.share(mode)) + " · " + window.resetText(.now))
+                }
+            }.lineLimit(1).minimumScaleFactor(0.75).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity)
+    }
+
+    private func ringColor(_ window: QuotaWindow) -> Color {
+        let left = window.remainingFraction ?? 0
+        if left <= 0.15 { return Color(red: 1, green: 0.32, blue: 0.28) }
+        if left <= 0.5 { return Color(red: 1, green: 0.77, blue: 0.16) }
+        return Color(red: 0.25, green: 0.91, blue: 0.32)
+    }
+}

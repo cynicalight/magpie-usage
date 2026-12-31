@@ -2,9 +2,9 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="MagpieUsage"
-BUNDLE_ID="dev.magpieusage.app"
-VERSION="0.3.0"
+APP_NAME="UsageInMenu"
+BUNDLE_ID="dev.usageinmenu.app"
+VERSION="0.4.0"
 BUILD_DIR="$ROOT_DIR/.build/release"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/${APP_NAME}.app"
@@ -34,20 +34,21 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
-iconutil -c icns "$ROOT_DIR/Sources/MagpieUsageApp/Resources/AppIcon.iconset" \
+iconutil -c icns "$ROOT_DIR/Sources/UsageInMenuApp/Resources/AppIcon.iconset" \
   -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$ROOT_DIR/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
+cp -R "$ROOT_DIR/LICENSES" "$APP_BUNDLE/Contents/Resources/"
 
 # Bundle SwiftPM resource bundle so Bundle.module resolves icons inside .app
-RES_BUNDLE="$BUILD_DIR/${APP_NAME}_MagpieUsageApp.bundle"
+RES_BUNDLE="$BUILD_DIR/${APP_NAME}_UsageInMenuApp.bundle"
 if [[ -d "$RES_BUNDLE" ]]; then
   cp -R "$RES_BUNDLE" "$APP_BUNDLE/Contents/Resources/"
   # The installed app reads the compiled ICNS, not the SwiftPM development tiles.
   rm -rf "$APP_BUNDLE/Contents/Resources/$(basename "$RES_BUNDLE")/Contents/Resources/Resources/AppIcon.iconset"
 fi
 # Also mirror Icons directly under Contents/Resources/Icons for Bundle.main fallback
-if [[ -d "$ROOT_DIR/Sources/MagpieUsageApp/Resources/Icons" ]]; then
-  cp -R "$ROOT_DIR/Sources/MagpieUsageApp/Resources/Icons" "$APP_BUNDLE/Contents/Resources/Icons"
+if [[ -d "$ROOT_DIR/Sources/UsageInMenuApp/Resources/Icons" ]]; then
+  cp -R "$ROOT_DIR/Sources/UsageInMenuApp/Resources/Icons" "$APP_BUNDLE/Contents/Resources/Icons"
 fi
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
@@ -66,17 +67,17 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Magpie Usage</string>
+    <string>Usage in Menu</string>
     <key>CFBundleDisplayName</key>
-    <string>Magpie Usage</string>
+    <string>Usage in Menu</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
+    <string>26.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
@@ -94,9 +95,33 @@ echo "==> Built: ${APP_BUNDLE}"
 
 if [[ "$INSTALL_TO_APPS" == "true" ]]; then
   echo "==> Installing to /Applications/${APP_NAME}.app..."
-  rm -rf "/Applications/${APP_NAME}.app"
-  cp -R "$APP_BUNDLE" "/Applications/${APP_NAME}.app"
-  touch "/Applications/${APP_NAME}.app"
+  codesign --verify --deep --strict "$APP_BUNDLE"
+  swift - <<'SWIFT'
+import AppKit
+for id in ["dev.magpieusage.app", "dev.usageinmenu.app"] {
+    for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
+        guard app.terminate() else { exit(1) }
+        let limit = Date().addingTimeInterval(15)
+        while !app.isTerminated && Date() < limit {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        guard app.isTerminated else { exit(1) }
+    }
+}
+SWIFT
+  target="/Applications/${APP_NAME}.app"
+  stage=$(mktemp -d /Applications/.usage-install.XXXXXX)
+  trap 'rm -rf "$stage"' EXIT
+  ditto "$APP_BUNDLE" "$stage/${APP_NAME}.app"
+  codesign --verify --deep --strict "$stage/${APP_NAME}.app"
+  if [[ -d "$target" ]]; then mv "$target" "$stage/previous.app"; fi
+  if ! mv "$stage/${APP_NAME}.app" "$target"; then
+    if [[ -d "$stage/previous.app" ]]; then mv "$stage/previous.app" "$target"; fi
+    exit 1
+  fi
+  if [[ -d /Applications/MagpieUsage.app ]] && [[ $(plutil -extract CFBundleIdentifier raw /Applications/MagpieUsage.app/Contents/Info.plist) == dev.magpieusage.app ]]; then
+    rm -rf /Applications/MagpieUsage.app
+  fi
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
     -f "/Applications/${APP_NAME}.app"
   echo "==> Installed: /Applications/${APP_NAME}.app"

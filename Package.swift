@@ -1,41 +1,41 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
-    name: "MagpieUsage",
+    name: "UsageInMenu",
     platforms: [
-        .macOS(.v14)
+        .macOS(.v26)
     ],
     products: [
-        .executable(name: "magpie-usage-import", targets: ["MagpieUsageImport"]),
+        .executable(name: "usage-in-menu-import", targets: ["UsageInMenuImport"]),
         .library(
-            name: "MagpieUsageCore",
-            targets: ["MagpieUsageCore"]
+            name: "UsageInMenuCore",
+            targets: ["UsageInMenuCore"]
         ),
         .executable(
-            name: "MagpieUsage",
-            targets: ["MagpieUsageApp"]
+            name: "UsageInMenu",
+            targets: ["UsageInMenuApp"]
         )
     ],
     targets: [
         .target(
-            name: "MagpieUsageCore",
-            path: "Sources/MagpieUsageCore"
+            name: "UsageInMenuCore",
+            path: "Sources/UsageInMenuCore"
         ),
         .executableTarget(
-            name: "MagpieUsageApp",
-            dependencies: ["MagpieUsageCore"],
-            path: "Sources/MagpieUsageApp",
+            name: "UsageInMenuApp",
+            dependencies: ["UsageInMenuCore"],
+            path: "Sources/UsageInMenuApp",
             resources: [
                 .copy("Resources")
             ]
         ),
-        .executableTarget(name: "MagpieUsageImport", dependencies: ["MagpieUsageCore"]),
-        .testTarget(name: "MagpieUsageImportTests", dependencies: ["MagpieUsageImport", "MagpieUsageCore"]),
+        .executableTarget(name: "UsageInMenuImport", dependencies: ["UsageInMenuCore"]),
+        .testTarget(name: "UsageInMenuImportTests", dependencies: ["UsageInMenuImport", "UsageInMenuCore"]),
         .testTarget(
-            name: "MagpieUsageCoreTests",
-            dependencies: ["MagpieUsageCore"],
-            path: "Tests/MagpieUsageCoreTests"
+            name: "UsageInMenuCoreTests",
+            dependencies: ["UsageInMenuCore"],
+            path: "Tests/UsageInMenuCoreTests"
         )
     ]
 )
