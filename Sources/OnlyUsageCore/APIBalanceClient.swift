@@ -204,7 +204,12 @@ public struct APIBalanceClient: Sendable {
         let startOfMonth = Self.startOfCurrentMonthUTC()
         let startTs = Int(startOfMonth.timeIntervalSince1970)
         let url = "\(base)/v1/organization/costs?start_time=\(startTs)&bucket_width=1d&limit=31"
-        let data = try await get(urlString: url, bearer: key)
+        let data: Data
+        do {
+            data = try await get(urlString: url, bearer: key)
+        } catch APIBalanceParseError.http(let status) where status == 401 || status == 403 {
+            throw APIBalanceParseError.apiError("HTTP \(status): Organization costs require an Admin API key (sk-admin-…).")
+        }
         let summary = try APIBalanceParsers.parseOpenAIAdminCosts(data, periodLabel: "This Month")
         return makeBalanceSnapshot(account: account, badge: "Admin API", host: base, balance: summary)
     }

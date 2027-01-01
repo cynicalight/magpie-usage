@@ -22,7 +22,11 @@ struct ProviderDetail: View {
                         }
                     }
                     if let balance = item.balance { amount(balance) }
-                    if item.status != .ready { status }
+                    if item.status.isErrorOrUnavailable {
+                        ProviderFailure(model: model, item: item)
+                    } else if item.status != .ready {
+                        Text(item.status == .idle ? "Not read yet" : "Refreshing…").foregroundStyle(MagpieTheme.panelLabel)
+                    }
                     if let usage { ProviderTotals(usage: usage) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 account.frame(width: 192)
@@ -31,16 +35,6 @@ struct ProviderDetail: View {
                 UsageCurveChartView(pacingSeries: series)
             }
         }.monospacedDigit().padding(.horizontal, 8)
-    }
-
-    private var status: some View {
-        Group {
-            switch item.status {
-            case .idle: Text("Not read yet")
-            case .loading: Text("Refreshing…")
-            default: Text(item.failureReason)
-            }
-        }.foregroundStyle(MagpieTheme.panelLabel).fixedSize(horizontal: false, vertical: true)
     }
 
     private var account: some View {
@@ -123,5 +117,33 @@ struct ProviderDetail: View {
                     .offset(x: proxy.size.width * tick - 1, y: -3)
             }
         }.frame(height: 7).padding(.vertical, 3)
+    }
+}
+
+struct ProviderFailure: View {
+    let model: UsageViewModel
+    let item: ProviderSnapshot
+    var masked = false
+    var showAccount = false
+
+    private var reason: String {
+        switch item.status {
+        case .error(let message), .unsupported(let message): message
+        case .unavailable(let reason, let hint): [reason, hint].compactMap { $0 }.joined(separator: " ")
+        default: ""
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            let prefix = showAccount ? (item.accountLabel ?? item.displayName) + ": " : ""
+            Text(masked ? "Refresh failed" : prefix + reason)
+                .font(.callout).foregroundStyle(MagpieTheme.panelLabel)
+                .fixedSize(horizontal: false, vertical: true)
+            PanelAction(symbol: "arrow.clockwise", title: masked ? "Retry" : "Retry \(item.displayName)",
+                        busy: model.refreshingIDs.contains(item.id), size: 22) {
+                model.refreshSingle(id: item.id)
+            }
+        }
     }
 }

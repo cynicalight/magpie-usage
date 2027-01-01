@@ -22,6 +22,7 @@
 - **Read-only Antigravity.** Only Usage reads the official `agy usage --json` output or a passive `statusLine` snapshot. It never starts a Google OAuth flow, extracts cookies or probes internal RPC ports. The panel defaults to Gemini; open the provider for all windows.
 - **Local token activity.** Compare daily, weekly, monthly and yearly totals, inspect each source’s share and explore the activity heatmap. Counts come from Claude Code project logs, Codex rollouts and Antigravity planner counters. Missing reports are not estimated.
 - **Accounts and relays.** Track DeepSeek balances, NewAPI and OneAPI relays, and Zhipu GLM Coding Plan quotas. Group multiple keys, copy one or all, fetch model IDs and website icons, or import a `.magpie-backup` locally.
+- **Failed checks.** Overview shows only reported quotas and balances. Select a provider logo or open **Providers** to see why a check failed and retry that account.
 
 ## Installation & requirements
 

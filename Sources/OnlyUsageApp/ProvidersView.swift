@@ -114,19 +114,24 @@ struct ProvidersView: View {
     }
 
     private func list(_ accounts: [ProviderGroup]) -> some View {
-        let balances = Dictionary(uniqueKeysWithValues: model.snapshots.compactMap { snapshot in
-            snapshot.balance.map { (snapshot.id, $0) }
-        })
+        let snapshots = Dictionary(uniqueKeysWithValues: model.snapshots.map { ($0.id, $0) })
         return PreferenceList {
             ReorderRows(items: accounts, move: moveProvider, kind: \.iconKind, name: \.effectiveDisplayName) { item, grip in
                 HStack(spacing: 12) {
                     grip.providerHandle(brand: item.brand).opacity(item.isEnabled ? 1 : 0.45)
-                    Button { editor = item } label: {
-                        Text(masked ? item.kind.defaultDisplayName : item.effectiveDisplayName)
-                            .fontWeight(.medium).lineLimit(1).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).opacity(item.isEnabled ? 1 : 0.55)
-                    if !masked, let balance = item.keys.lazy.compactMap({ balances[$0.id] }).first {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Button { editor = item } label: {
+                            Text(masked ? item.kind.defaultDisplayName : item.effectiveDisplayName)
+                                .fontWeight(.medium).lineLimit(1).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).opacity(item.isEnabled ? 1 : 0.55)
+                        ForEach(item.keys) { key in
+                            if let snapshot = snapshots[key.id], snapshot.status.isErrorOrUnavailable {
+                                ProviderFailure(model: model, item: snapshot, masked: masked, showAccount: item.keys.count > 1)
+                            }
+                        }
+                    }
+                    if !masked, let balance = item.keys.lazy.compactMap({ snapshots[$0.id]?.balance }).first {
                         let value = UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency)
                         Text((balance.isSpendOnly ? "Spent " : "") + value).monospacedDigit().fixedSize()
                     }

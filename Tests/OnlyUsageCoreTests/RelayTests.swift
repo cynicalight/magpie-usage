@@ -100,11 +100,30 @@ final class RelayTests: XCTestCase {
         let wallet = ProviderSnapshot(id: "pay", kind: .customRelay, displayName: "P", status: .ready, balance: BalanceSummary(primaryAmount: 0, currency: "USD"))
         let visible = [unavailable, failure, quota, wallet].filter(\.showInPanel)
         XCTAssertEqual(visible.map(\.id), ["key", "glm", "pay"])
-        XCTAssertEqual(visible.filter(\.isBalanceCard).map(\.id), ["pay"])
+        XCTAssertEqual(visible.filter { $0.overviewCard(showDepleted: true) != nil }.map(\.id), ["glm", "pay"])
+        XCTAssertNil(wallet.overviewCard(showDepleted: false))
+        XCTAssertEqual(quota.overviewCard(showDepleted: false), .quota)
         let history = UsageHistoryStore(fileURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
         let series = history.queryPacingSeries(snapshots: visible, now: Date(timeIntervalSince1970: 1799890000))
         XCTAssertEqual(series.map { Int($0.currentUsedPercent.rounded()) }, [34, 58])
         XCTAssertEqual(series.map { $0.points.count }, [2, 2])
+    }
+
+    func testOverviewExcludesFailuresAndUnknownOrDisabledQuota() {
+        let unknown = QuotaWindow(id: "unknown", title: "Unknown", remainingFraction: nil)
+        let disabled = QuotaWindow(id: "off", title: "Off", remainingFraction: 1, disabled: true)
+        let empty = QuotaWindow(id: "empty", title: "Empty", remainingFraction: 0)
+        for status: ProviderStatus in [.idle, .loading, .error(message: "HTTP 403"), .unavailable(reason: "Offline", actionHint: nil)] {
+            let item = ProviderSnapshot(id: "test", kind: .codex, displayName: "Codex", status: status, windows: [empty])
+            XCTAssertNil(item.overviewCard(showDepleted: true))
+            XCTAssertTrue(item.showInPanel)
+        }
+        let unknownOnly = ProviderSnapshot(id: "unknown", kind: .codex, displayName: "Codex", status: .ready, windows: [unknown, disabled])
+        XCTAssertNil(unknownOnly.overviewCard(showDepleted: true))
+        let item = ProviderSnapshot(id: "empty", kind: .codex, displayName: "Codex", status: .ready, windows: [unknown, disabled, empty])
+        XCTAssertEqual(item.overviewWindows(selectedIDs: nil).map(\.id), ["empty"])
+        XCTAssertEqual(item.overviewCard(showDepleted: true), .quota)
+        XCTAssertNil(item.overviewCard(showDepleted: false))
     }
 
     @MainActor func testIconAndModelPersistence() async throws {

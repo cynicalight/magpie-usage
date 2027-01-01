@@ -25,15 +25,11 @@ struct QuickPanelView: View {
         let ordered = model.ordered(by: model.config.panelOrder)
         let available = ordered.filter(\.showInPanel)
         let included = ordered.filter { model.config.hiddenPanelIDs?.contains($0.id) != true }
-        let visible = included.filter { item in
-            guard item.showInPanel else { return false }
-            guard model.config.panelShowEmpty == false, item.status == .ready else { return true }
-            if let amount = item.balance { return amount.isSpendOnly || amount.primaryAmount != 0 }
-            return item.windows.contains { $0.remainingFraction != 0 }
-        }
-        let visibleIDs = Set(visible.map(\.id))
+        let showDepleted = model.config.panelShowEmpty != false
         let providers = PanelProvider.grouped(included, accounts: model.config.apiAccounts).filter {
-            $0.items.contains { visibleIDs.contains($0.id) }
+            $0.items.contains { item in
+                item.showInPanel && (item.status != .ready || showDepleted || item.overviewCard(showDepleted: false) != nil)
+            }
         }
         let current = providers.first { $0.items.contains { $0.id == selected } }
         VStack(spacing: toolbarSpacing) {
@@ -86,7 +82,7 @@ struct QuickPanelView: View {
             EdgeScrollView {
                 VStack(alignment: .leading, spacing: current == nil ? 10 : 20) {
                     if let current { detail(current) }
-                    else { overview(visible) }
+                    else { overview(included, showDepleted: showDepleted) }
                 }.padding([.horizontal, .bottom], inset).padding(.top, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .mask {
@@ -147,25 +143,11 @@ struct QuickPanelView: View {
         ProviderBrandIconView(kind: item.kind, size: size, brand: BrandIconLoader.custom(model.config.icon(for: item)))
     }
 
-    @ViewBuilder private func overview(_ items: [ProviderSnapshot]) -> some View {
-        let quotas = items.filter { !$0.windows.isEmpty }
-        let balances = items.filter(\.isBalanceCard)
+    @ViewBuilder private func overview(_ items: [ProviderSnapshot], showDepleted: Bool) -> some View {
+        let quotas = items.filter { $0.overviewCard(showDepleted: showDepleted) == .quota }
+        let balances = items.filter { $0.overviewCard(showDepleted: showDepleted) == .balance }
         if !quotas.isEmpty || !balances.isEmpty {
             QuotaGrid(model: model, items: quotas, balances: balances) { selected = $0 }
-        }
-        ForEach(items.filter { $0.windows.isEmpty && !$0.isBalanceCard }) { item in
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    mark(item, size: 15).help(item.providerName).accessibilityLabel(item.providerName)
-                    Text(item.accountLabel ?? item.displayName).lineLimit(1).truncationMode(.tail)
-                }.contentShape(Rectangle()).onTapGesture { selected = item.id }
-                Spacer(minLength: 2)
-                if model.refreshingIDs.contains(item.id) { ProgressView().controlSize(.small) }
-                else {
-                    Text("Temporarily unavailable").font(.callout).foregroundStyle(MagpieTheme.panelLabel).fixedSize()
-                    Button { model.refreshSingle(id: item.id) } label: { Image(systemName: "arrow.clockwise") }.help("Refresh")
-                }
-            }.padding(.horizontal, 8).help(item.failureReason)
         }
         TokenOverview(history: model.tokens).padding(.horizontal, 8).padding(.top, 12)
     }
@@ -186,16 +168,6 @@ struct QuickPanelView: View {
         if let usage {
             DailyTokens(usage: usage).padding(.horizontal, 8)
             TokenActivity(history: usage.history, today: usage.today).padding(.horizontal, 8)
-        }
-    }
-}
-
-extension ProviderSnapshot {
-    var failureReason: String {
-        switch status {
-        case .error(let message), .unsupported(let message): message
-        case .unavailable(let reason, let hint): [reason, hint].compactMap { $0 }.joined(separator: " ")
-        default: displayName
         }
     }
 }

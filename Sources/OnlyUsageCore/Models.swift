@@ -315,7 +315,7 @@ public struct ProviderSnapshot: Identifiable, Codable, Sendable, Equatable {
     }
 
     package func overviewWindows(selectedIDs: Set<String>?) -> ArraySlice<QuotaWindow> {
-        var active = windows.filter { !$0.disabled }
+        var active = windows.filter { !$0.disabled && $0.remainingFraction != nil }
         if kind == .antigravity {
             let picks = active.filter { selectedIDs?.contains($0.id) == true }
             if !picks.isEmpty { active = picks }
@@ -335,7 +335,17 @@ public struct ProviderSnapshot: Identifiable, Codable, Sendable, Equatable {
         return kind.category != .apiBalance || balance != nil || !windows.isEmpty || status.isErrorOrUnavailable
     }
 
-    package var isBalanceCard: Bool { balance != nil && windows.isEmpty }
+    package enum OverviewCard { case quota, balance }
+
+    package func overviewCard(showDepleted: Bool) -> OverviewCard? {
+        guard status == .ready else { return nil }
+        if windows.contains(where: { !$0.disabled && $0.remainingFraction != nil }) {
+            if showDepleted || windows.contains(where: { !$0.disabled && ($0.remainingFraction ?? 0) > 0 }) { return .quota }
+        }
+        guard let balance, balance.primaryAmount.isFinite,
+              showDepleted || balance.isSpendOnly || balance.primaryAmount != 0 else { return nil }
+        return .balance
+    }
 
     /// Lowest remaining fraction across all active quota windows (useful for menu bar badge).
     public var lowestRemainingFraction: Double? {
