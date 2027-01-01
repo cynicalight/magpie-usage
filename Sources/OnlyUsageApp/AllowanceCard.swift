@@ -35,13 +35,15 @@ struct AllowanceCard: View, Equatable {
                     ProviderBrandIconView(kind: snapshot.kind, size: 17, brand: BrandIconLoader.custom(icon))
                         .help(snapshot.providerName).accessibilityLabel(snapshot.providerName)
                     Spacer(minLength: 0)
-                    if let account = snapshot.accountLabel {
+                    if balance.isSpendOnly {
+                        Text(balance.primaryLabel).lineLimit(1).minimumScaleFactor(0.85).help(snapshot.displayName)
+                    } else if let account = snapshot.accountLabel {
                         Text(account).lineLimit(1).minimumScaleFactor(0.85).help(account)
                     }
                 }.frame(height: 17)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(amount).font(.system(size: 15, weight: .semibold)).foregroundStyle(MagpieTheme.fg)
-                    if balance.isSpendOnly || balance.primaryLabel != "Balance" { Text(balance.primaryLabel) }
+                    if !balance.isSpendOnly && balance.primaryLabel != "Balance" { Text(balance.primaryLabel) }
                     Spacer(minLength: 0)
                     PanelAction(symbol: "arrow.clockwise", title: "Refresh \(snapshot.displayName)", busy: busy, size: 18) {
                         model.refreshSingle(id: snapshot.id)

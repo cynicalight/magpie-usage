@@ -50,9 +50,11 @@ In **Providers**, click **+**. Enter the base URL and key, then use **Test** bef
 
 ### Environment keys
 
-At launch, Only Usage checks the process environment and literal `export NAME=value` lines in `~/.zshrc`, `~/.zprofile`, `~/.bashrc` and `~/.bash_profile`. It does not run your shell or expand expressions. Process values take precedence.
+At launch, Only Usage checks the process environment and literal `export NAME=value` lines in `~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc` and `~/.bash_profile`. It does not run your shell or expand expressions. Process values take precedence.
 
-The app recognizes `*_API_KEY` for `OPENAI`, `ANTHROPIC`, `DEEPSEEK`, `OPENROUTER`, `MOONSHOT`, `KIMI`, `SILICONFLOW`, `MINIMAX`, `GEMINI`, `GOOGLE`, `ZHIPU`, `QWEN`, `AIHUBMIX` and `ARK`. It saves new keys locally under **Disabled providers**. Check the destination before enabling a key, especially if you use a relay.
+**Admin keys start monitoring automatically.** Only Usage recognizes OpenAI `sk-admin-` and Anthropic `sk-ant-admin` prefixes under any variable name and queries the respective official billing endpoint. A newly imported OpenAI admin key disables an unmodified, automatically imported `OPENAI_API_KEY` project key without deleting it.
+
+Other keys are saved under **Disabled providers**. The app checks variables containing `OPENAI` for keys and recognizes `*_API_KEY` for `ANTHROPIC`, `DEEPSEEK`, `OPENROUTER`, `MOONSHOT`, `KIMI`, `SILICONFLOW`, `MINIMAX`, `GEMINI`, `GOOGLE`, `ZHIPU`, `QWEN`, `AIHUBMIX` and `ARK`. Check the destination before enabling a key, especially if you use a relay.
 
 Existing keys are skipped regardless of their names. Local fingerprints prevent removed imports from returning at startup. Use the circular arrow beside the Providers search field to rescan and restore removed keys.
 
@@ -62,7 +64,8 @@ Existing keys are skipped regardless of their names. Local fingerprints prevent 
 | --- | --- |
 | DeepSeek, SiliconFlow, Moonshot / Kimi, OpenRouter | Balance or available credits |
 | MiniMax, Zhipu GLM / Z.ai | Coding Plan allowances |
-| OpenAI, Anthropic | Organization spend |
+| OpenAI | Organization spend over the last 30 days, with daily costs in UTC |
+| Anthropic | Organization spend this month |
 | NewAPI, OneAPI, OpenAI-compatible relays | Token, billing or user quota where supported. Unlimited tokens may require user quota access. |
 
 **Fetch models** reads `/v1/models` with the current key. Filter the results and save to keep model IDs locally. **Get icon** can fetch a site logo without sending the API key, including from a parent domain. You can also choose a local image, built-in mark or letter tile.

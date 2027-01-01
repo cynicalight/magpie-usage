@@ -43,6 +43,52 @@ final class EnvironmentKeyTests: XCTestCase {
         XCTAssertTrue(ProviderGroup.grouped(accounts).allSatisfy { !$0.isEnabled && $0.settings.validBaseURL })
     }
 
+    func testAdminPrefixesOverrideVariableAndUseOfficialDestinations() throws {
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        try Data("""
+        export arbitrary2='sk-admin-example'
+        export OPENAI_ADMIN_KEY=sk-admin-previous
+        export TEAM_OPENAI_2=sk-proj-team
+        export OPENAI_BASE_URL=https://example.org
+        export OPENAI_MODEL=gpt-4
+        """.utf8).write(to: home.appending(path: ".zshenv"))
+        let found = EnvironmentKeys.scan(home: home, environment: [
+            "OPENAI_ADMIN_KEY": "sk-admin-current", "OPENAI_ORG_ADMIN_KEY": "sk-admin-org",
+            "OPENAI_ADMIN_API_KEY": "sk-admin-alt", "DEEPSEEK_API_KEY": "sk-ant-admin01-example",
+            "UNRELATED": "sk-proj-unrelated", "OPENAI_API_KEY": "sk-proj-ordinary"
+        ])
+        let enabled = found.filter(\.isEnabled)
+        XCTAssertEqual(enabled.count, 5)
+        XCTAssertTrue(enabled.allSatisfy { $0.membership?.providerEnabled == true && $0.baseURL == $0.kind.defaultBaseURL })
+        XCTAssertEqual(enabled.filter { $0.kind == .openAIAdmin }.count, 4)
+        XCTAssertEqual(enabled.filter { $0.kind == .anthropicAdmin }.count, 1)
+        XCTAssertTrue(enabled.contains { $0.apiKey == "sk-admin-current" })
+        XCTAssertEqual(Set(found.filter { !$0.isEnabled }.compactMap { $0.membership?.keyName }), ["TEAM_OPENAI_2", "OPENAI_API_KEY"])
+    }
+
+    func testNewAdminSupersedesOnlyUnmodifiedImportedProjectKey() throws {
+        let project = EnvironmentKeys.scan(home: home, environment: ["OPENAI_API_KEY": "sk-proj-example"])
+        let admin = EnvironmentKeys.scan(home: home, environment: ["OPENAI_ADMIN_KEY": "sk-admin-example"])
+        for variant in ["disabled", "enabled", "renamed", "customURL"] {
+            var config = AppConfig()
+            XCTAssertEqual(config.importEnvironment(project), 1)
+            var group = try XCTUnwrap(ProviderGroup.grouped(config.apiAccounts).first)
+            group.isEnabled = variant != "disabled"
+            if variant == "renamed" { group.settings.name = "My provider" }
+            if variant == "customURL" { group.settings.baseURL = "https://example.org" }
+            config.apiAccounts = group.accounts
+            XCTAssertEqual(config.importEnvironment(admin), 1)
+            XCTAssertTrue(config.apiAccounts[1].isEnabled)
+            XCTAssertEqual(config.apiAccounts[0].isEnabled, variant == "renamed" || variant == "customURL")
+            XCTAssertEqual(ProviderGroup.grouped(config.apiAccounts)[0].isEnabled, config.apiAccounts[0].isEnabled)
+            config.apiAccounts[1].isEnabled = false
+            XCTAssertEqual(config.importEnvironment(admin), 0)
+            XCTAssertFalse(config.apiAccounts[1].isEnabled)
+            config.apiAccounts.removeLast()
+            XCTAssertEqual(config.importEnvironment(admin), 0)
+        }
+    }
+
     func testDeduplicationAndRemovalSurviveRestart() throws {
         let manual = APIAccountConfig(kind: .customRelay, name: "Manual", apiKey: "existing", baseURL: "https://example.org")
         let candidates = EnvironmentKeys.scan(home: home, environment: ["GEMINI_API_KEY": "shared", "GOOGLE_API_KEY": "shared", "OPENAI_API_KEY": "existing"])

@@ -129,7 +129,12 @@ final class UsageViewModel {
         defer { scanningEnvironment = false }
         let candidates = await Task.detached(priority: .utility) { EnvironmentKeys.scan() }.value
         let count = config.importEnvironment(candidates, restoreRemoved: restoreRemoved)
-        if count > 0 { saveConfig() }
+        if count > 0 {
+            saveConfig()
+            for account in config.apiAccounts.suffix(count) where account.isEnabled {
+                refreshSingle(id: account.id)
+            }
+        }
         return count
     }
 

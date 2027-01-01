@@ -291,45 +291,12 @@ public enum APIBalanceParsers {
     // MARK: - OpenAI Admin Costs
 
     /// Parses `GET https://api.openai.com/v1/organization/costs`
-    public static func parseOpenAIAdminCosts(_ data: Data, periodLabel: String = "This Month") throws -> BalanceSummary {
-        struct Amount: Decodable {
-            let value: FlexibleDouble?
-            let currency: String?
+    public static func parseOpenAIAdminCosts(_ data: Data, periodLabel: String = "30d") throws -> BalanceSummary {
+        var report = OpenAICosts()
+        guard try report.append(data) == nil else {
+            throw APIBalanceParseError.invalidResponse("Incomplete organization cost report")
         }
-        struct CostResult: Decodable {
-            let amount: Amount?
-        }
-        struct Bucket: Decodable {
-            let results: [CostResult]?
-        }
-        struct Response: Decodable {
-            let data: [Bucket]?
-        }
-        let resp = try JSONDecoder().decode(Response.self, from: data)
-        guard let buckets = resp.data else {
-            throw APIBalanceParseError.invalidResponse("Missing data array")
-        }
-        var total: Double = 0
-        var currency = "USD"
-        for bucket in buckets {
-            for result in bucket.results ?? [] {
-                if let val = result.amount?.value?.value {
-                    total += val
-                }
-                if let cur = result.amount?.currency, !cur.isEmpty {
-                    currency = cur.uppercased()
-                }
-            }
-        }
-        return BalanceSummary(
-            primaryAmount: total,
-            currency: currency,
-            primaryLabel: "\(periodLabel) Spend",
-            isSpendOnly: true,
-            breakdown: [
-                BalanceBreakdownItem(label: "Buckets", value: "\(buckets.count)d")
-            ]
-        )
+        return report.summary(label: "\(periodLabel) spend")
     }
 
     // MARK: - Anthropic Admin Cost Report

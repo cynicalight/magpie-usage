@@ -337,6 +337,39 @@ final class OnlyUsageCoreTests: XCTestCase {
         XCTAssertTrue(summary.isSpendOnly)
     }
 
+    func testOpenAICostsFollowEncodedCursorAndAggregateUTCDays() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var requests = [String]()
+        let report = try await OpenAICosts.fetch(base: "https://api.openai.com", now: now) { url in
+            requests.append(url)
+            if requests.count == 1 {
+                return Data(#"{"data":[{"start_time":86400,"results":[{"amount":{"value":"12.34","currency":"usd"}},{"amount":{"value":0.01}}]},{"start_time":172800,"results":[]}],"has_more":true,"next_page":"a+/=&b"}"#.utf8)
+            }
+            return Data(#"{"data":[{"start_time":259200,"results":[{"amount":{"value":72.36}}]}],"has_more":false,"next_page":null}"#.utf8)
+        }
+        let first = "https://api.openai.com/v1/organization/costs?start_time=1797408000&limit=31"
+        XCTAssertEqual(requests, [first, first + "&page=a%2B%2F%3D%26b"])
+        XCTAssertEqual(report.primaryAmount, 84.71, accuracy: 1e-12)
+        XCTAssertEqual(UsageFormatters.formatCurrency(amount: report.primaryAmount, currency: report.currency), "$84.71")
+        XCTAssertEqual(report.dailySpend?.map(\.amount), [12.35, 0, 72.36])
+        XCTAssertEqual(report.primaryLabel, "30d spend")
+        XCTAssertTrue(report.isSpendOnly)
+    }
+
+    func testOpenAICostsRejectIncompleteOrLoopingReports() throws {
+        var costs = OpenAICosts()
+        let repeatPage = Data(#"{"data":[],"has_more":true,"next_page":"same"}"#.utf8)
+        XCTAssertEqual(try costs.append(repeatPage), "same")
+        XCTAssertThrowsError(try costs.append(repeatPage))
+        XCTAssertThrowsError(try costs.append(Data(#"{"data":[],"has_more":true}"#.utf8)))
+        XCTAssertThrowsError(try costs.append(Data(#"{"data":[{"results":[{"amount":{"value":"NaN"}}]}]}"#.utf8)))
+        var long = OpenAICosts()
+        for i in 1...31 {
+            XCTAssertEqual(try long.append(Data("{\"data\":[],\"has_more\":true,\"next_page\":\"\(i)\"}".utf8)), String(i))
+        }
+        XCTAssertThrowsError(try long.append(repeatPage))
+    }
+
     func testParseAnthropicAdminCosts() throws {
         let json = """
         {

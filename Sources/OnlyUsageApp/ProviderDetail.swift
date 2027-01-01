@@ -31,6 +31,9 @@ struct ProviderDetail: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 account.frame(width: 192)
             }
+            if let balance = item.balance, let days = balance.dailySpend {
+                DailySpendChart(days: days, currency: balance.currency)
+            }
             if let series = model.pacingSeries[item.id], !series.isEmpty {
                 UsageCurveChartView(pacingSeries: series)
             }
@@ -117,6 +120,35 @@ struct ProviderDetail: View {
                     .offset(x: proxy.size.width * tick - 1, y: -3)
             }
         }.frame(height: 7).padding(.vertical, 3)
+    }
+}
+
+private struct DailySpendChart: View {
+    let days: [BalanceSummary.DailySpend]
+    let currency: String
+
+    var body: some View {
+        let peak = days.reduce(0.0) { max($0, abs($1.amount)) }
+        let date = Date.FormatStyle(timeZone: .gmt).month().day()
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Daily spend · UTC").fontWeight(.semibold)
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(days, id: \.date) { day in
+                    let amount = UsageFormatters.formatCurrency(amount: day.amount, currency: currency)
+                    let label = day.date.formatted(date) + " · " + amount
+                    let ratio = peak > 0 ? abs(day.amount) / peak : 0
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(day.amount < 0 ? MagpieTheme.paceGreen : MagpieTheme.fg.opacity(0.35 + ratio * 0.65))
+                        .frame(height: max(2, ratio * 62)).frame(height: 62, alignment: .bottom)
+                        .contentShape(Rectangle()).accessibilityLabel(label).help(label)
+                }
+            }
+            HStack {
+                if let first = days.first { Text(first.date, format: date) }
+                Spacer()
+                if days.count > 1, let last = days.last { Text(last.date, format: date) }
+            }.font(.caption).foregroundStyle(MagpieTheme.panelLabel)
+        }
     }
 }
 

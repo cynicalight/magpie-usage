@@ -232,6 +232,11 @@ public struct BalanceSummary: Codable, Sendable, Equatable {
     public let totalLimit: Double?
     public let usedAmount: Double?
     public let breakdown: [BalanceBreakdownItem]
+    package struct DailySpend: Codable, Equatable, Sendable {
+        package let date: Date
+        package let amount: Double
+    }
+    package var dailySpend: [DailySpend]?
 
     public init(
         primaryAmount: Double,

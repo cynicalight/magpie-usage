@@ -55,7 +55,7 @@ struct ProvidersView: View {
                     PanelAction(symbol: "arrow.clockwise", title: "Rescan environment and restore removed keys", busy: model.scanningEnvironment, size: 28) {
                         Task {
                             let count = await model.scanEnvironment(restoreRemoved: true)
-                            scanResult = count == 0 ? "No new keys found." : "Added \(count) to Disabled providers."
+                            scanResult = count == 0 ? "No new keys found." : "Imported \(count) new \(count == 1 ? "key" : "keys")."
                             if count > 0 { query = ""; showOff = true }
                         }
                     }
