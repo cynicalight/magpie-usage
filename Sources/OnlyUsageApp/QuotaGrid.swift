@@ -84,8 +84,9 @@ struct QuotaGrid: View {
                     .accessibilityAction(named: "Open details") { select(item.id) }
             }
             ForEach(balances) { item in
-                AllowanceCard(model: model, snapshot: item, balanceOnly: true).equatable()
-                    .onTapGesture { select(item.id) }
+                AllowanceCard(model: model, snapshot: item).equatable()
+                    .contentShape(Rectangle()).onTapGesture { select(item.id) }
+                    .accessibilityAction(named: "Open details") { select(item.id) }
             }
         }.coordinateSpace(name: grid)
         .simultaneousGesture(DragGesture(minimumDistance: 5, coordinateSpace: .named(grid))
@@ -142,7 +143,7 @@ struct QuotaGrid: View {
     }
 
     private func ring(_ window: QuotaWindow, mode: PercentageDisplayMode, paired: Bool) -> some View {
-        let color = ringColor(window)
+        let color = window.quotaColor
         let value = window.share(mode)
         let label: String = switch window.windowDurationSeconds {
         case 18000: "5h"
@@ -168,8 +169,11 @@ struct QuotaGrid: View {
         }
     }
 
-    private func ringColor(_ window: QuotaWindow) -> Color {
-        let left = window.remainingFraction ?? 0
+}
+
+extension QuotaWindow {
+    var quotaColor: Color {
+        let left = remainingFraction ?? 0
         if left <= 0.15 { return MagpieTheme.ringRed }
         if left <= 0.5 { return MagpieTheme.ringAmber }
         return MagpieTheme.ringGreen

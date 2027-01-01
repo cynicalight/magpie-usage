@@ -50,6 +50,25 @@ final class LocalUsageTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: root.appending(path: "magpie-usage/config.json")), Data("config.json".utf8))
     }
 
+    func testProviderDetailUsesLocalDaysAndKeepsOlderUsageInTotal() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let now = try Date.ISO8601FormatStyle().parse("2026-03-10T18:00:00Z")
+        let today = calendar.startOfDay(for: now)
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
+        var history = TokenHistory()
+        history.days[.codex] = [day(-30): 100, day(-29): 7, today: 3, day(1): 20]
+        history.days[.claudeCode] = [today: 50]
+        let detail = try XCTUnwrap(history.detail(for: .codex, ending: now, calendar: calendar))
+        XCTAssertEqual(detail.daily.count, 30)
+        XCTAssertEqual(detail.daily.first?.tokens, 7)
+        XCTAssertEqual(detail.daily.last?.tokens, 3)
+        XCTAssertEqual(detail.daily.reduce(0) { $0 + $1.tokens }, 10)
+        XCTAssertEqual(detail.total, 110)
+        XCTAssertEqual(Set(detail.history.days.keys), [.codex])
+        XCTAssertNil(history.detail(for: .antigravity, ending: now, calendar: calendar))
+    }
+
     @MainActor func testReadOnlyLocalCounters() async throws {
         let day = "2026-02-28T12:00:00.000Z"
         let now = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(day)

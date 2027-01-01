@@ -5,6 +5,27 @@ package struct TokenHistory: Sendable, Equatable {
     package var days: [ProviderKind: [Date: Int64]] = [:]
     package init() {}
 
+    package struct Detail {
+        package let history: TokenHistory
+        package let today: Date
+        package let daily: [(date: Date, tokens: Int64)]
+        package let total: Int64
+    }
+
+    package func detail(for kind: ProviderKind, ending now: Date = .now, calendar: Calendar = .current) -> Detail? {
+        guard let samples = days[kind] else { return nil }
+        let today = calendar.startOfDay(for: now)
+        let total = samples.reduce(Int64(0)) { $0 + ($1.key <= today ? $1.value : 0) }
+        guard total > 0 else { return nil }
+        var history = TokenHistory()
+        history.days[kind] = samples
+        let daily = (-29...0).compactMap { offset -> (Date, Int64)? in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: today) else { return nil }
+            return (date, samples[date] ?? 0)
+        }
+        return Detail(history: history, today: today, daily: daily, total: total)
+    }
+
     package func totals(days count: Int, ending now: Date, calendar: Calendar = .current) -> [ProviderKind: Int64] {
         let end = calendar.startOfDay(for: now)
         guard let start = calendar.date(byAdding: .day, value: 1 - count, to: end) else { return [:] }

@@ -17,17 +17,9 @@ private func compact(_ count: Int64) -> String {
 struct TokenOverview: View {
     let history: TokenHistory
     @State private var range = 2
-    @State private var mode = 0
     private let periods = [1, 7, 30, 365]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Overview").fontWeight(.semibold).padding(.leading, 4)
-            statistics
-        }
-    }
-
-    private var statistics: some View {
         let today = Calendar.current.startOfDay(for: .now)
         let totals = periods.map { history.totals(days: $0, ending: today) }
         return VStack(alignment: .leading, spacing: 15) {
@@ -41,24 +33,8 @@ struct TokenOverview: View {
                 }
             }
             share(totals[range]).padding(.top, 3)
-            HStack {
-                Text("Token activity").foregroundStyle(MagpieTheme.panelLabel)
-                Spacer()
-                tabs(["Daily", "Weekly", "Cumulative"], selection: $mode)
-            }.padding(.top, 9)
-            ActivityGrid(history: history, today: today, mode: mode)
-        }.monospacedDigit().padding(16).panelTile()
-    }
-
-    private func tabs(_ names: [String], selection: Binding<Int>) -> some View {
-        HStack(spacing: 6) {
-            ForEach(names.indices, id: \.self) { i in
-                Button(names[i]) { selection.wrappedValue = i }
-                    .font(.system(size: 12, weight: .medium)).padding(.horizontal, 10).frame(height: 24)
-                    .background(.primary.opacity(selection.wrappedValue == i ? 0.17 : 0.055), in: Capsule())
-                    .foregroundStyle(selection.wrappedValue == i ? .primary : .secondary)
-            }
-        }
+            TokenActivity(history: history, today: today).padding(.top, 8)
+        }.monospacedDigit()
     }
 
     @ViewBuilder private func share(_ counts: [ProviderKind: Int64]) -> some View {
@@ -79,12 +55,12 @@ struct TokenOverview: View {
                     ViewThatFits(in: .horizontal) {
                         Text("·  " + compact(total) + " Tokens").fixedSize()
                         Text("·  " + compact(total))
-                    }.foregroundStyle(.secondary).help(total.formatted() + " Tokens")
+                    }.foregroundStyle(MagpieTheme.panelLabel).help(total.formatted() + " Tokens")
                 } else {
-                    Text("No token activity").foregroundStyle(.secondary)
+                    Text("No token activity").foregroundStyle(MagpieTheme.panelLabel)
                 }
                 Spacer(minLength: 0)
-                tabs(["1D", "1W", "1M", "1Y"], selection: $range).fixedSize()
+                TokenTabs(names: ["1D", "1W", "1M", "1Y"], selection: $range).fixedSize()
             }.font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
             if total > 0 { shareBar(counts, visible: visible, total: total) }
         }
@@ -108,12 +84,90 @@ struct TokenOverview: View {
                     }.fontWeight(.semibold).frame(width: width, height: 44)
                         .foregroundStyle(MagpieTheme.fg)
                         .background(tone(source).opacity(0.26), in: RoundedRectangle(cornerRadius: 4))
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 4))
                         .accessibilityElement(children: .ignore).accessibilityLabel(title)
                         .help(title + " · " + counts[source, default: 0].formatted())
                 }
             }.clipShape(RoundedRectangle(cornerRadius: 14))
         }.frame(height: 44)
+    }
+}
+
+private struct TokenTabs: View {
+    let names: [String]
+    @Binding var selection: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(names.indices, id: \.self) { i in
+                Button { selection = i } label: {
+                    Text(names[i]).font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(.primary.opacity(selection == i ? 0.17 : 0.055), in: Capsule())
+                        .foregroundStyle(selection == i ? MagpieTheme.fg : MagpieTheme.panelLabel)
+                }.accessibilityAddTraits(selection == i ? .isSelected : [])
+            }
+        }
+    }
+}
+
+struct TokenActivity: View {
+    let history: TokenHistory
+    let today: Date
+    @State private var mode = 0
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("Token activity").fontWeight(.semibold)
+                Spacer()
+                TokenTabs(names: ["Daily", "Weekly", "Cumulative"], selection: $mode)
+            }
+            ActivityGrid(history: history, today: today, mode: mode)
+        }
+    }
+}
+
+struct ProviderTotals: View {
+    let usage: TokenHistory.Detail
+
+    var body: some View {
+        HStack(spacing: 8) {
+            total("1 day", usage.daily.last?.tokens ?? 0)
+            total("30 days", usage.daily.reduce(0) { $0 + $1.tokens })
+            total("All time", usage.total)
+        }
+    }
+
+    private func total(_ title: String, _ count: Int64) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout).foregroundStyle(MagpieTheme.panelLabel)
+            Text(count == 0 ? "0" : compact(count)).font(.system(size: 19, weight: .semibold))
+        }.frame(maxWidth: .infinity, alignment: .leading).help(count.formatted() + " tokens")
+    }
+}
+
+struct DailyTokens: View {
+    let usage: TokenHistory.Detail
+
+    var body: some View {
+        let peak = max(1, usage.daily.lazy.map(\.tokens).max() ?? 0)
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Daily tokens").fontWeight(.semibold)
+                Text("30 days").font(.callout).foregroundStyle(MagpieTheme.panelLabel)
+            }
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(usage.daily, id: \.date) { day in
+                    let ratio = Double(day.tokens) / Double(peak)
+                    let label = day.date.formatted(.dateTime.month().day()) + " · " + day.tokens.formatted() + " tokens"
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(MagpieTheme.fg.opacity(day.tokens == 0 ? 0.2 : 0.48 + ratio * 0.52))
+                        .frame(height: max(2, 62 * ratio))
+                        .frame(height: 62, alignment: .bottom).contentShape(Rectangle())
+                        .accessibilityLabel(label).help(label)
+                }
+            }
+        }
     }
 }
 
@@ -134,7 +188,7 @@ private struct ActivityGrid: View {
         let offset = (cal.component(.weekday, from: today) + 7 - cal.firstWeekday) % 7
         let days = (0..<371).compactMap { cal.date(byAdding: .day, value: $0 - 364 - offset, to: today) }
         dates = days
-        let amounts = days.map { day in history.days.values.reduce(Int64(0)) { $0 + ($1[day] ?? 0) } }
+        let amounts = days.map { day in day > today ? 0 : history.days.values.reduce(Int64(0)) { $0 + ($1[day] ?? 0) } }
         if mode == 0 { cells = amounts }
         else {
             var sum: Int64 = 0
@@ -184,6 +238,6 @@ private struct ActivityGrid: View {
                     }
                 }
             }.font(.system(size: 10, weight: .medium)).foregroundStyle(MagpieTheme.panelLabel)
-        }.frame(height: 90).onChange(of: mode) { hover = nil }
+        }.frame(height: 94).onChange(of: mode) { hover = nil }
     }
 }

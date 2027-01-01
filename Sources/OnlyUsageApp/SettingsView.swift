@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var section: Page = .providers
     @State private var visited: Set<Page> = [.providers]
     @State private var editor: ProviderGroup?
+    @State private var selectedKey: String?
     private let titleHeight: CGFloat = 36
 
     var body: some View {
@@ -28,12 +29,26 @@ struct SettingsView: View {
                 .clipped()
                 .overlay {
                     if let editor {
-                        ProviderEditor(model: model, initial: editor, close: { self.editor = nil }).id(editor.id)
+                        ProviderEditor(model: model, initial: editor, keyID: selectedKey) {
+                            self.editor = nil
+                            selectedKey = nil
+                            openRequestedAccount()
+                        }.id(editor.id)
                     }
                 }
         }
         .buttonStyle(.plain)
         .background(MagpieTheme.settingsCanvas).foregroundStyle(MagpieTheme.fg).font(.system(size: 13))
+        .onChange(of: model.requestedAccount, initial: true) { openRequestedAccount() }
+    }
+
+    private func openRequestedAccount() {
+        guard editor == nil, let id = model.requestedAccount else { return }
+        model.requestedAccount = nil
+        guard let group = model.providerGroups.first(where: { $0.keys.contains { $0.id == id } }) else { return }
+        section = .providers
+        selectedKey = group.kind.category == .apiBalance ? id : nil
+        editor = group
     }
 
     private var pages: some View {

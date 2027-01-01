@@ -76,6 +76,7 @@ final class UsageViewModel {
     }
     var snapshots: [ProviderSnapshot] = []
     var previewingAppearance = false
+    var requestedAccount: String?
     private(set) var tokens = TokenHistory()
     private let tokenReader = TokenReader()
     @ObservationIgnored private var tokenScan: Task<Void, Never>?

@@ -9,6 +9,11 @@
   <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-2868AA"></a>
 </p>
 
+<p align="center">
+  <img src="assets/preview-overview-dark.png" width="48%" alt="Overview with quota rings, balances and local token activity">
+  <img src="assets/preview-detail-dark.png" width="48%" alt="Provider details with reset times, quota pacing and daily token usage">
+</p>
+
 ## Features
 
 - **Menu bar at a glance.** Combine 16 pt provider logos with two rows of monospaced figures. In **Allowances**, drag logos to reorder them, choose quota windows and preview the result at actual size.
@@ -40,7 +45,7 @@ To run the tests, use `swift test -Xswiftc -warnings-as-errors`. Omit `--install
 
 ## Set up a provider
 
-In **Providers**, click **+**. Enter the base URL and key, then use **Test** before saving. Click a masked key to copy it, or a key count to copy all keys, one per line. Right-click a row to copy the base URL. Select a provider in the panel to refresh individual accounts.
+In **Providers**, click **+**. Enter the base URL and key, then use **Test** before saving. Click a masked key to copy it, or a key count to copy all keys, one per line. Right-click a row to copy the base URL. In the panel, select a provider logo to see its quota windows and, when available, local token totals and 30 days of daily usage. Click an account card to edit that account, or right-click to refresh it.
 
 ### Environment keys
 

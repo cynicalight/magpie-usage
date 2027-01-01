@@ -2,6 +2,14 @@ import AppKit
 import OnlyUsageCore
 import SwiftUI
 
+extension UsageViewModel {
+    var providerGroups: [ProviderGroup] {
+        ProviderKind.subscriptionKinds.map { kind in
+            ProviderGroup(APIAccountConfig(id: "subscription-\(kind.rawValue)", kind: kind, isEnabled: config.enabledSubscriptions.contains(kind)))
+        } + ProviderGroup.grouped(config.apiAccounts)
+    }
+}
+
 struct ProvidersView: View {
     let model: UsageViewModel
     @Binding var editor: ProviderGroup?
@@ -14,9 +22,7 @@ struct ProvidersView: View {
     @State private var scanResult: String?
 
     private var entries: [ProviderGroup] {
-        let items = ProviderKind.subscriptionKinds.map { kind in
-            ProviderGroup(APIAccountConfig(id: "subscription-\(kind.rawValue)", kind: kind, isEnabled: model.config.enabledSubscriptions.contains(kind)))
-        } + ProviderGroup.grouped(model.config.apiAccounts)
+        let items = model.providerGroups
         guard let ids = model.config.providerOrder else { return items }
         let ranks = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         return items.sorted { ranks[$0.id, default: .max] < ranks[$1.id, default: .max] }
@@ -286,8 +292,9 @@ struct ProviderEditor: View {
     @State private var advanced = false
     @State private var formHeight: CGFloat = 200
 
-    init(model: UsageViewModel, initial: ProviderGroup, close: @escaping () -> Void) {
+    init(model: UsageViewModel, initial: ProviderGroup, keyID: String?, close: @escaping () -> Void) {
         self.model = model; self.initial = initial; self.close = close
+        _editingKey = State(initialValue: keyID)
         _draft = State(initialValue: initial.settings)
         _keys = State(initialValue: initial.keys)
         _customQuery = State(initialValue: initial.settings.balanceQuery != nil)
@@ -394,7 +401,7 @@ struct ProviderEditor: View {
         .alert(confirmationTitle,
                isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
                presenting: confirmation) { action in
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { model.requestedAccount = nil }
             switch action {
             case .remove: Button("Remove", role: .destructive, action: delete)
             case .discard: Button("Discard", role: .destructive, action: close)
@@ -415,6 +422,15 @@ struct ProviderEditor: View {
             let from = URL(string: old), to = URL(string: new)
             if from?.host != to?.host || from?.port != to?.port || from?.scheme != to?.scheme {
                 draft.insecureSkipVerify = nil
+            }
+        }
+        .onChange(of: model.requestedAccount) {
+            guard let id = model.requestedAccount else { return }
+            if keys.contains(where: { $0.id == id }) {
+                editingKey = id
+                model.requestedAccount = nil
+            } else {
+                cancel()
             }
         }
         .onChange(of: account) { resetTest() }

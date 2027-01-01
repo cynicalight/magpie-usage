@@ -22,9 +22,9 @@ struct EdgeScrollView<Content: View>: View {
             .overlay(alignment: .bottom) { if edges.contains(.bottom) { blur(edge: .bottom) } }
             .mask {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [edges.contains(.top) ? .clear : .black, .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
+                    LinearGradient(colors: [edges.contains(.top) ? .clear : .black, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
                     Color.black
-                    LinearGradient(colors: [.black, edges.contains(.bottom) ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
+                    LinearGradient(colors: [.black, edges.contains(.bottom) ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: edges)

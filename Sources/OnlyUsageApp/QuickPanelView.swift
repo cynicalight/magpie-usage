@@ -56,7 +56,7 @@ struct QuickPanelView: View {
                             .help(provider.name).accessibilityLabel(provider.name)
                             .accessibilityAddTraits(active ? .isSelected : [])
                         }
-                    }.padding(.horizontal, 2)
+                    }.padding(.horizontal, 8)
                 }.scrollIndicators(.hidden).defaultScrollAnchor(.leading).frame(height: toolbarHeight)
                 .onScrollGeometryChange(for: EdgeInsets.self) { geometry in
                     let overflow = max(0, geometry.contentSize.width - geometry.containerSize.width)
@@ -82,20 +82,28 @@ struct QuickPanelView: View {
                     }
                 }
                 circle("gearshape", "Settings", action: onOpenSettings)
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: current == nil ? 10 : 16) {
+            }.padding(.horizontal, inset)
+            EdgeScrollView {
+                VStack(alignment: .leading, spacing: current == nil ? 10 : 20) {
                     if let current { detail(current) }
                     else { overview(visible) }
-                }.padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding([.horizontal, .bottom], inset).padding(.top, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .mask {
+                    // Fade only the shadow in the empty gutter above the first row.
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 8)
+                        Color.black
+                    }
+                }
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     ceil(proxy.size.height)
                 } action: { height in
-                    onHeightChange(height + toolbarHeight + toolbarSpacing + toolbarInset + inset)
+                    onHeightChange(height + toolbarHeight + toolbarSpacing + toolbarInset)
                 }
-            }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .vertical).id(current?.id)
+            }.scrollBounceBehavior(.basedOnSize, axes: .vertical).id(current?.id)
         }
-        .padding([.horizontal, .bottom], inset).padding(.top, toolbarInset)
+        .padding(.top, toolbarInset)
         .font(.system(size: 13.5, weight: .medium)).buttonStyle(.plain)
         .foregroundStyle(MagpieTheme.fg)
         .background(MagpieTheme.panelTint.opacity(model.config.effectiveBackdropOpacity))
@@ -159,44 +167,30 @@ struct QuickPanelView: View {
                 }
             }.padding(.horizontal, 8).help(item.failureReason)
         }
-        TokenOverview(history: model.tokens)
+        TokenOverview(history: model.tokens).padding(.horizontal, 8).padding(.top, 12)
     }
 
     @ViewBuilder private func detail(_ provider: PanelProvider) -> some View {
         let item = provider.items[0]
-        HStack {
-            mark(item, size: 20)
-            Text(provider.name).font(.headline)
-            Spacer()
-            if provider.items.count == 1, let plan = item.badgeText { Text(plan).foregroundStyle(.secondary) }
-            if provider.items.contains(where: { !$0.windows.isEmpty }) {
-                Button(model.config.percentageMode == .remaining ? "Left" : "Used", action: model.togglePercentageMode).buttonStyle(.glass)
-            }
-        }.padding(.horizontal, 6)
+        let usage = model.tokens.detail(for: item.kind)
+        HStack(spacing: 9) {
+            mark(item, size: 22)
+            Text(provider.name).font(.system(size: 17, weight: .semibold))
+        }.padding(.horizontal, 8)
         ForEach(provider.items) { account in
-            accountDetail(account)
+            ProviderDetail(model: model, item: account, usage: usage) {
+                model.requestedAccount = account.id
+                onOpenSettings()
+            }
         }
-        if let days = model.tokens.days[item.kind] {
-            var filtered: TokenHistory { var value = TokenHistory(); value.days[item.kind] = days; return value }
-            TokenOverview(history: filtered)
-        }
-    }
-
-    @ViewBuilder private func accountDetail(_ item: ProviderSnapshot) -> some View {
-        AllowanceCard(model: model, snapshot: item, balanceOnly: false).equatable()
-        if let series = model.pacingSeries[item.id], !series.isEmpty { UsageCurveChartView(pacingSeries: series) }
-        ForEach(item.windows) { window in
-            HStack {
-                Text(window.shortName)
-                Spacer()
-                Text(window.resetText(.now)).foregroundStyle(.secondary)
-                Text(UsageFormatters.formatPercentage(window.share(model.config.percentageMode))).fontWeight(.semibold)
-            }.monospacedDigit().padding(14).panelTile()
+        if let usage {
+            DailyTokens(usage: usage).padding(.horizontal, 8)
+            TokenActivity(history: usage.history, today: usage.today).padding(.horizontal, 8)
         }
     }
 }
 
-private extension ProviderSnapshot {
+extension ProviderSnapshot {
     var failureReason: String {
         switch status {
         case .error(let message), .unsupported(let message): message

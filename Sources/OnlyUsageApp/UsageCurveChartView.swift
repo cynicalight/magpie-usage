@@ -13,8 +13,8 @@ struct UsageCurveChartView: View {
         let point: PacingPoint
     }
 
-    private static let palette = [MagpieTheme.c1, MagpieTheme.c3, MagpieTheme.c4, MagpieTheme.c6,
-                                  MagpieTheme.c2, MagpieTheme.c5, MagpieTheme.c7]
+    private static let palette = [MagpieTheme.c1, MagpieTheme.paceGreen, MagpieTheme.ringRed, MagpieTheme.c6,
+                                  MagpieTheme.paceAmber, MagpieTheme.c5, MagpieTheme.c7]
 
     private func color(_ index: Int) -> Color { Self.palette[index % Self.palette.count] }
 
@@ -29,7 +29,7 @@ struct UsageCurveChartView: View {
                 }
                 .stroke(.secondary, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
                 .frame(width: 18, height: 8)
-                Text("Even pace").foregroundStyle(.secondary)
+                Text("Even pace").foregroundStyle(MagpieTheme.panelLabel)
                 PanelAction(symbol: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                             title: expanded ? "Compact chart" : "Expand chart", size: 24) {
                     selection = nil
@@ -46,8 +46,6 @@ struct UsageCurveChartView: View {
         }
         .font(.callout)
         .monospacedDigit()
-        .padding(14)
-        .panelTile()
         .onChange(of: pacingSeries) { selection = nil }
     }
 
@@ -96,7 +94,7 @@ struct UsageCurveChartView: View {
                 }
             }
         }
-        .frame(height: expanded ? 246 : 154)
+        .frame(height: expanded ? 246 : 116)
         .padding(.trailing, 16)
     }
 
@@ -107,7 +105,7 @@ struct UsageCurveChartView: View {
             if let percent = value.as(Double.self) {
                 AxisValueLabel(centered: false, anchor: title == "elapsed" ? .top : .trailing, collisionResolution: .disabled) {
                     Text(percent == 50 ? "50% \(title)" : "\(Int(percent))%")
-                        .font(.caption)
+                        .font(.caption).foregroundStyle(MagpieTheme.panelLabel)
                 }
             }
         }
@@ -158,7 +156,6 @@ struct UsageCurveChartView: View {
                     .allowsHitTesting(false)
                 }
             }
-            .clipped()
     }
 
     private var legend: some View {
@@ -170,7 +167,7 @@ struct UsageCurveChartView: View {
                     Text(series.label).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Text("\(Int(series.currentUsedPercent.rounded()))%").fontWeight(.semibold)
-                    Image(systemName: "arrow.up.right").foregroundStyle(MagpieTheme.amber)
+                    Image(systemName: "arrow.up.right").foregroundStyle(MagpieTheme.paceAmber)
                         .opacity(series.isOverPace ? 1 : 0)
                         .accessibilityLabel("Above pace")
                         .accessibilityHidden(!series.isOverPace)
