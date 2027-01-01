@@ -462,8 +462,8 @@ struct ProviderEditor: View {
                 testResult = balance.primaryLabel + " · " + UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency)
             } else if case .error(let message) = snapshot.status {
                 testResult = message
-            } else if case .unsupported(let reason) = snapshot.status {
-                testResult = reason
+            } else if case .unsupported = snapshot.status {
+                testResult = nil
             } else if case .unavailable(let reason, _) = snapshot.status {
                 testResult = reason
             } else {

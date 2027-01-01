@@ -47,7 +47,7 @@ public struct APIBalanceClient: Sendable {
         return redirected
     }
 
-    private init(session: URLSession) { self.session = session }
+    init(session: URLSession) { self.session = session }
 
     private static func makeSession(origin: URL?) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
@@ -81,7 +81,7 @@ public struct APIBalanceClient: Sendable {
                 kind: account.kind,
                 displayName: account.effectiveDisplayName,
                 badgeText: "API Key",
-                status: .unavailable(reason: "API key is empty. Add it in Settings.", actionHint: nil)
+                status: .unavailable(reason: "Missing API key", actionHint: nil)
             )
         }
 
@@ -92,7 +92,7 @@ public struct APIBalanceClient: Sendable {
                 kind: account.kind,
                 displayName: account.effectiveDisplayName,
                 badgeText: "API Key",
-                status: .error(message: "Invalid base URL. Use https:// (or http://localhost).")
+                status: .error(message: "Invalid base URL")
             )
         }
 
@@ -100,6 +100,7 @@ public struct APIBalanceClient: Sendable {
             if let query = account.balanceQuery {
                 let request = try query.request(for: account)
                 let (data, http) = try await read(request, limit: 1_048_576)
+                guard (200...299).contains(http.statusCode) else { throw APIBalanceParseError.http(http.statusCode) }
                 let balance = try query.parse(data, status: http.statusCode)
                 return makeBalanceSnapshot(account: account, badge: "Balance", host: request.url?.absoluteString ?? base, balance: balance)
             }
@@ -144,8 +145,30 @@ public struct APIBalanceClient: Sendable {
                 displayName: account.effectiveDisplayName,
                 badgeText: "API",
                 sourceLabel: URL(string: base)?.host,
-                status: .error(message: Self.reason(error))
+                status: Self.balanceFailure(error)
             )
+        }
+    }
+
+    private static func balanceFailure(_ error: Error) -> ProviderStatus {
+        if let network = error as? URLError {
+            switch network.code {
+            case .timedOut: return .error(message: "Request timed out")
+            case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+                 .serverCertificateNotYetValid, .secureConnectionFailed:
+                return .error(message: "TLS connection failed")
+            default: return .error(message: "Network error")
+            }
+        }
+        switch error as? APIBalanceParseError {
+        case .http(404), .http(405), .http(410), .http(501):
+            return .unsupported(reason: "No balance endpoint")
+        case .http(401), .http(403): return .error(message: "Check credentials")
+        case .http(429): return .error(message: "Rate limited")
+        case .http(let code): return .error(message: "HTTP \(code)")
+        case .unlimited: return .error(message: "Unlimited key")
+        case .invalidResponse: return .error(message: "Invalid balance response")
+        default: return .error(message: "Balance check failed")
         }
     }
 
@@ -201,13 +224,8 @@ public struct APIBalanceClient: Sendable {
     }
 
     private func fetchOpenAIAdmin(account: APIAccountConfig, base: String, key: String) async throws -> ProviderSnapshot {
-        let summary: BalanceSummary
-        do {
-            summary = try await OpenAICosts.fetch(base: base) { url in
-                try await get(urlString: url, bearer: key)
-            }
-        } catch APIBalanceParseError.http(let status) where status == 401 || status == 403 {
-            throw APIBalanceParseError.apiError("HTTP \(status): Organization costs require an Admin API key (sk-admin-…).")
+        let summary = try await OpenAICosts.fetch(base: base) { url in
+            try await get(urlString: url, bearer: key)
         }
         return makeBalanceSnapshot(account: account, badge: "Admin API", host: base, balance: summary)
     }
@@ -247,14 +265,12 @@ public struct APIBalanceClient: Sendable {
         } else {
             probes = [format.defaultPath]
         }
-        var failures: [String] = []
-        var unsupported = format == .automatic
+        var failure: ProviderStatus?
         for probe in probes {
             try Task.checkCancellation()
             guard let url = format == .automatic ? base + probe : account.relayEndpoint(format) else {
                 throw APIBalanceParseError.invalidResponse("Invalid relay balance path")
             }
-            var path = probe
             do {
                 let summary: BalanceSummary
                 switch probe {
@@ -270,9 +286,7 @@ public struct APIBalanceClient: Sendable {
                 case "/dashboard/billing/credit_grants":
                     summary = try APIBalanceParsers.parseCreditGrants(await get(urlString: url, bearer: key))
                 default:
-                    path += "/subscription"
                     let limit = try APIBalanceParsers.billingLimit(await get(urlString: url + "/subscription", bearer: key))
-                    path = probe + "/usage"
                     let day = Date.ISO8601FormatStyle().year().month().day()
                     let start = Self.startOfCurrentMonthUTC().formatted(day)
                     let end = Date().addingTimeInterval(86_400).formatted(day)
@@ -282,20 +296,19 @@ public struct APIBalanceClient: Sendable {
                 return makeBalanceSnapshot(account: account, badge: "Relay", host: base, balance: summary)
             } catch let error as APIBalanceParseError {
                 switch error {
-                case .http(404), .http(405), .http(410), .http(501), .invalidResponse: break
+                case .invalidResponse where format == .automatic: continue
                 case .unlimited: throw error
-                default: unsupported = false
+                case .http(401), .http(403): failure = Self.balanceFailure(error)
+                default:
+                    if failure == nil {
+                        let status = Self.balanceFailure(error)
+                        if case .error = status { failure = status }
+                    }
                 }
-                failures.append("\(path): \(error.localizedDescription)")
             }
         }
-        let prefix = format == .automatic ? "No matching balance endpoint. " : ""
-        let detail = prefix + failures.joined(separator: " · ")
-        if unsupported {
-            return ProviderSnapshot(id: account.id, kind: account.kind, displayName: account.effectiveDisplayName,
-                                    sourceLabel: URL(string: base)?.host, status: .unsupported(reason: detail))
-        }
-        throw APIBalanceParseError.apiError(detail)
+        return ProviderSnapshot(id: account.id, kind: account.kind, displayName: account.effectiveDisplayName,
+                                sourceLabel: URL(string: base)?.host, status: failure ?? .unsupported(reason: "No balance endpoint"))
     }
 
     // MARK: - Helpers

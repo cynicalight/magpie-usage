@@ -24,7 +24,7 @@ struct ProviderDetail: View {
                     if let balance = item.balance { amount(balance) }
                     if item.status.isErrorOrUnavailable {
                         ProviderFailure(model: model, item: item)
-                    } else if item.status != .ready {
+                    } else if item.status == .idle || item.status == .loading {
                         Text(item.status == .idle ? "Not read yet" : "Refreshing…").foregroundStyle(MagpieTheme.panelLabel)
                     }
                     if let usage { ProviderTotals(usage: usage) }
@@ -171,7 +171,7 @@ struct ProviderFailure: View {
 
     private var reason: String {
         switch item.status {
-        case .error(let message), .unsupported(let message): message
+        case .error(let message): message
         case .unavailable(let reason, let hint): [reason, hint].compactMap { $0 }.joined(separator: " ")
         default: ""
         }
@@ -182,7 +182,7 @@ struct ProviderFailure: View {
             let prefix = showAccount ? (item.accountLabel ?? item.displayName) + ": " : ""
             Text(masked ? "Refresh failed" : prefix + reason)
                 .font(.callout).foregroundStyle(MagpieTheme.panelLabel)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(item.kind.category == .apiBalance ? 1 : nil)
             PanelAction(symbol: "arrow.clockwise", title: masked ? "Retry" : "Retry \(item.displayName)",
                         busy: model.refreshingIDs.contains(item.id), size: 22) {
                 model.refreshSingle(id: item.id)

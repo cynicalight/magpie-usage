@@ -24,11 +24,11 @@ struct QuickPanelView: View {
     var body: some View {
         let ordered = model.ordered(by: model.config.panelOrder)
         let available = ordered.filter(\.showInPanel)
-        let included = ordered.filter { model.config.hiddenPanelIDs?.contains($0.id) != true }
+        let included = available.filter { model.config.hiddenPanelIDs?.contains($0.id) != true }
         let showDepleted = model.config.panelShowEmpty != false
         let providers = PanelProvider.grouped(included, accounts: model.config.apiAccounts).filter {
             $0.items.contains { item in
-                item.showInPanel && (item.status != .ready || showDepleted || item.overviewCard(showDepleted: false) != nil)
+                item.status != .ready || showDepleted || item.overviewCard(showDepleted: false) != nil
             }
         }
         let current = providers.first { $0.items.contains { $0.id == selected } }

@@ -275,7 +275,7 @@ public enum ProviderStatus: Codable, Sendable, Equatable {
 
     public var isErrorOrUnavailable: Bool {
         switch self {
-        case .unavailable, .unsupported, .error: return true
+        case .unavailable, .error: return true
         default: return false
         }
     }
