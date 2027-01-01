@@ -282,6 +282,10 @@ public enum ProviderStatus: Codable, Sendable, Equatable {
 }
 
 public struct ProviderSnapshot: Identifiable, Codable, Sendable, Equatable {
+    package var subscription = SubscriptionAccount()
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, displayName, badgeText, sourceLabel, status, windows, balance, updatedAt
+    }
     public let id: String
     public let kind: ProviderKind
     public let displayName: String

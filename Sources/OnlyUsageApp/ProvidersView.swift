@@ -18,7 +18,7 @@ struct ProvidersView: View {
     @State private var adding = false
     @State private var showOff = true
     @State private var query = ""
-    @State private var masked = false
+    private var masked: Bool { model.hideAccounts }
     @State private var scanResult: String?
 
     private var entries: [ProviderGroup] {
@@ -30,6 +30,7 @@ struct ProvidersView: View {
 
     var body: some View {
         browser.onChange(of: editor?.id) { searching = editor == nil && adding }
+        .onAppear { model.detectAccounts() }
         .alert("Turn off \(disabling?.effectiveDisplayName ?? "")?", isPresented: Binding(
             get: { disabling != nil }, set: { if !$0 { disabling = nil } }
         ), presenting: disabling) { item in
@@ -64,7 +65,7 @@ struct ProvidersView: View {
                         Text(scanResult ?? "").padding(12)
                     }
                     PanelAction(symbol: masked ? "eye.slash" : "eye", title: masked ? "Show accounts" : "Hide accounts", size: 28) {
-                        masked.toggle()
+                        model.hideAccounts.toggle()
                     }
                     Button { toggleCatalog() } label: {
                         Label("Add a provider", systemImage: "plus").labelStyle(.iconOnly)
@@ -166,6 +167,15 @@ struct ProvidersView: View {
             CopyValue(value: first.value, title: item.keys.count > 1 ? "all keys" : "API key",
                       pill: masked ? "••••" : label, keys: item.keys)
                 .opacity(item.isEnabled ? 1 : 0.45)
+        } else if item.kind.category == .subscription {
+            let account = model.subscription(item.kind)
+            let summary = account.summary(masked: masked)
+            HStack(spacing: 6) {
+                Circle().fill(account.hasAccount ? MagpieTheme.green : MagpieTheme.muted)
+                    .frame(width: 6, height: 6)
+                Text(summary).lineLimit(1).truncationMode(.middle).help(summary)
+            }.font(.callout).foregroundStyle(.secondary).frame(maxWidth: 230, alignment: .trailing)
+                .opacity(item.isEnabled ? 1 : 0.55)
         }
     }
 
@@ -663,6 +673,19 @@ struct ProviderEditor: View {
     }
 
     @ViewBuilder private var subscriptionFields: some View {
+        let account = model.subscription(initial.kind)
+        GridRow {
+            fieldLabel("Account")
+            HStack(spacing: 7) {
+                Circle().fill(account.hasAccount ? MagpieTheme.green : MagpieTheme.muted)
+                    .frame(width: 7, height: 7)
+                Text(account.label(masked: model.hideAccounts))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let email = account.email { CopyValue(value: email, title: "email") }
+                if let plan = account.plan { badge(plan) }
+                if let version = account.version { badge(version) }
+            }
+        }
         if initial.kind != .antigravity {
             GridRow { fieldLabel("Source"); Text("CodexBar") }
         } else {
@@ -673,9 +696,18 @@ struct ProviderEditor: View {
                 })
             }
             if source != .statusLineOnly {
-                GridRow { fieldLabel("CLI path"); ProviderField("CLI path", "Detect agy automatically", $path) }
+                GridRow {
+                    fieldLabel("CLI path")
+                    let detected = model.config.antigravityCLIPath.isEmpty ? account.cliPath : nil
+                    ProviderField("CLI path", detected ?? "Detect agy automatically", $path, fallback: detected ?? "")
+                }
             }
         }
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            .padding(.horizontal, 7).padding(.vertical, 3).background(.quaternary, in: Capsule())
     }
 
     private func cancel() {

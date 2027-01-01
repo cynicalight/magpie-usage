@@ -48,9 +48,20 @@ struct ProviderDetail: View {
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold))
                 }.foregroundStyle(MagpieTheme.panelLabel)
-                Text(item.accountLabel ?? item.badgeText ?? item.displayName)
-                    .font(.system(size: 18, weight: .semibold))
-                if item.accountLabel != nil, let plan = item.badgeText { Text(plan) }
+                if item.kind.category == .subscription {
+                    let info = model.subscription(item.kind)
+                    Text(info.label(masked: model.hideAccounts))
+                        .font(.system(size: 14, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    if let plan = info.plan { Text(plan) }
+                    if let organization = info.organization, info.email != nil, !model.hideAccounts {
+                        Text(organization).font(.callout)
+                    }
+                    if let version = info.version { Text(version).font(.callout).foregroundStyle(MagpieTheme.panelLabel) }
+                } else {
+                    Text(item.accountLabel ?? item.badgeText ?? item.displayName)
+                        .font(.system(size: 18, weight: .semibold))
+                    if item.accountLabel != nil, let plan = item.badgeText { Text(plan) }
+                }
                 if let source = item.sourceLabel { Text(source).font(.callout).foregroundStyle(MagpieTheme.panelLabel) }
                 if item.status == .ready {
                     HStack {

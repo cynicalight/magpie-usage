@@ -105,6 +105,7 @@ The importer reads [Magpie v1](https://github.com/yetone/magpie/blob/fe47af5ce1f
 
 Only Usage processes local logs on your Mac and never uploads conversations. It does not route inference traffic, change agent settings or collect telemetry. **Read-only does not mean offline:** live quota checks use the configured CLIs, and balance and model requests send credentials to the configured endpoints.
 
+- Subscription identities stay in memory. Only Usage reads display fields from usage reports, Antigravity profile metadata, the local Codex ID token payload, Claude Code’s account and Gemini CLI’s active account. It never reads Google OAuth tokens. **Hide accounts** masks addresses in Providers, the editor and the panel; clicking the copy icon still copies the full email.
 - `~/.config/only-usage/config.json` stores keys as **plaintext**, not in Keychain. Files are owner-only (`0600`). History and cached icons live in `history/` and `icons/`. Keep these files and backups out of bug reports.
 - On first launch, if the new directory is absent, Only Usage copies the most recent predecessor’s configuration, history and icons. It leaves the source intact and never merges into an existing directory.
 - TLS verification is on by default. **Skip TLS** applies only to the base URL host and port. An impersonator could read your key if you disable verification.

@@ -64,6 +64,35 @@ final class UsageViewModel {
         }
     }
     var snapshots: [ProviderSnapshot] = []
+    var hideAccounts = UserDefaults.standard.bool(forKey: "hideAccounts") {
+        didSet { UserDefaults.standard.set(hideAccounts, forKey: "hideAccounts") }
+    }
+    private var localAccounts: [ProviderKind: SubscriptionAccount] = [:]
+    @ObservationIgnored private var accountScan: Task<Void, Never>?
+
+    func detectAccounts() {
+        accountScan?.cancel()
+        let path = config.antigravityCLIPath
+        accountScan = Task {
+            let detected = await Task.detached(priority: .utility) {
+                Dictionary(uniqueKeysWithValues: ProviderKind.subscriptionKinds.map {
+                    ($0, SubscriptionAccount.local($0, cliPath: path))
+                })
+            }.value
+            guard !Task.isCancelled else { return }
+            if detected != localAccounts { localAccounts = detected }
+        }
+    }
+
+    func subscription(_ kind: ProviderKind) -> SubscriptionAccount {
+        let local = localAccounts[kind] ?? SubscriptionAccount()
+        guard let snapshot = snapshots.first(where: { $0.kind == kind }) else { return local }
+        if kind == .antigravity {
+            if case .unavailable(_, let hint) = snapshot.status, hint == "agy login" { return snapshot.subscription }
+            return snapshot.subscription.supplementing(with: local)
+        }
+        return local.supplementing(with: snapshot.subscription)
+    }
     var previewingAppearance = false
     var requestedAccount: String?
     private(set) var tokens = TokenHistory()
@@ -181,6 +210,7 @@ final class UsageViewModel {
             let id = "subscription-\(kind.rawValue)"
             return (target == nil || target == id) && refreshingIDs.insert(id).inserted
         }
+        if !subscriptions.isEmpty { detectAccounts() }
         let accounts = request.apiAccounts.filter { account in
             account.isEnabled && (target == nil || target == account.id) && refreshingIDs.insert(account.id).inserted
         }

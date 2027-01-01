@@ -14,6 +14,12 @@ public enum CodexBarCLIParser {
             entry = try decoder.decode(Entry.self, from: data)
         }
 
+        var snapshot = quota(entry, kind: kind)
+        snapshot.subscription = .reported(data)
+        return snapshot
+    }
+
+    private static func quota(_ entry: Entry, kind: ProviderKind) -> ProviderSnapshot {
         if let err = entry.error?.message, !err.isEmpty {
             return ProviderSnapshot(
                 id: "subscription-\(kind.rawValue)",

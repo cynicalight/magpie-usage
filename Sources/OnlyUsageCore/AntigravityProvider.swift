@@ -406,8 +406,9 @@ public struct AntigravityProviderClient: Sendable {
             if case .ready = cliSnapshot.status {
                 return cliSnapshot
             }
-            let passive = readPassiveStatusLine()
+            var passive = readPassiveStatusLine()
             if case .ready = passive.status {
+                passive.subscription.version = cliSnapshot.subscription.version ?? passive.subscription.version
                 return passive
             }
             return cliSnapshot
@@ -429,6 +430,15 @@ public struct AntigravityProviderClient: Sendable {
             )
         }
 
+        var snapshot = await readUsage(at: agyPath)
+        snapshot.subscription.cliPath = agyPath
+        if let badge = snapshot.badgeText, let version = AntigravityVersion.parseSemVer(badge) {
+            snapshot.subscription.version = "agy \(version.major).\(version.minor).\(version.patch)"
+        }
+        return snapshot
+    }
+
+    private func readUsage(at agyPath: String) async -> ProviderSnapshot {
         // Verify version >= 1.5.22 before calling `agy usage --json`.
         do {
             let verText = try await AgyVersionCache.shared.version(at: agyPath)
@@ -504,7 +514,7 @@ public struct AntigravityProviderClient: Sendable {
             }
 
             let windows = try AntigravityUsageParser.parseCLIUsageJSON(usageResult.stdout)
-            return ProviderSnapshot(
+            var snapshot = ProviderSnapshot(
                 id: "subscription-antigravity",
                 kind: .antigravity,
                 displayName: "Antigravity",
@@ -514,6 +524,9 @@ public struct AntigravityProviderClient: Sendable {
                 windows: windows,
                 updatedAt: Date()
             )
+            snapshot.subscription = .reported(usageResult.stdout)
+            snapshot.subscription.signedIn = true
+            return snapshot
         } catch {
             return ProviderSnapshot(
                 id: "subscription-antigravity",
@@ -540,7 +553,7 @@ public struct AntigravityProviderClient: Sendable {
             if let data = try? Data(contentsOf: url),
                let parsed = try? AntigravityUsageParser.parseStatusLineSnapshot(data)
             {
-                return ProviderSnapshot(
+                var snapshot = ProviderSnapshot(
                     id: "subscription-antigravity",
                     kind: .antigravity,
                     displayName: "Antigravity",
@@ -550,6 +563,9 @@ public struct AntigravityProviderClient: Sendable {
                     windows: parsed.windows,
                     updatedAt: parsed.capturedAt
                 )
+                snapshot.subscription = .reported(data)
+                snapshot.subscription.signedIn = true
+                return snapshot
             }
         }
 
