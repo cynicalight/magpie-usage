@@ -22,6 +22,10 @@ enum MenuBarImage {
 
     @MainActor private static var glyphs: [ProviderIcon: Glyph] = [:]
 
+    @MainActor static func invalidate(_ icon: ProviderIcon) {
+        glyphs[icon] = nil
+    }
+
     @MainActor static func render(_ cells: [MenuBarCell], showIcon: Bool) -> NSImage? {
         guard !cells.isEmpty else { return BrandIconLoader.trayIcon }
         let height = NSStatusBar.system.thickness
@@ -41,7 +45,7 @@ enum MenuBarImage {
                 } else {
                     x += logoGap
                 }
-            } else if let glyph = glyph(for: cell.icon ?? .builtin(cell.kind)) ?? glyph(for: .builtin(cell.kind)) {
+            } else if let glyph = cell.mark.resolve(glyph(for:)) {
                 if index > 0 { x += cellGap }
                 let image = glyph.image
                 let scale = logo * (glyph.tile ? 0.9 : 1) / CGFloat(max(image.width, image.height))

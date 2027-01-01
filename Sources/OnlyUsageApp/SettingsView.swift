@@ -149,7 +149,8 @@ struct SettingsView: View {
             if items.isEmpty {
                 Preference("Providers") { PanelAction(symbol: "plus", title: "Add a provider") { section = .providers } }
             }
-            ReorderRows(items: items, move: { model.move($0, to: $1, in: \.menuBarOrder) }, kind: \.kind, name: \.displayName) { item, grip in
+            ReorderRows(items: items, move: { model.move($0, to: $1, in: \.menuBarOrder) },
+                        mark: { model.config.mark(for: $0, menuBar: true) }, name: \.displayName) { item, grip in
                 VStack(spacing: 0) {
                     Divider()
                     HStack(spacing: 9) {

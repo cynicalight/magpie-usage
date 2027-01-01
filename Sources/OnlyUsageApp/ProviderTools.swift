@@ -75,8 +75,6 @@ struct ModelPicker: View {
 
 struct IconPicker: View {
     @Binding var draft: APIAccountConfig
-    let kind: ProviderKind
-    let preview: NSImage?
     let store: ConfigStore
     @State private var menu = false
     @State private var icons = false
@@ -93,7 +91,7 @@ struct IconPicker: View {
             HStack(spacing: 8) {
                 Group {
                     if request != nil { ProgressView().controlSize(.small).accessibilityLabel("Loading icon") }
-                    else { ProviderBrandIconView(kind: kind, size: 22, brand: preview) }
+                    else { ProviderBrandIconView(mark: ProviderMark(draft), size: 22) }
                 }.frame(width: 36, height: 36)
                     .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(MagpieTheme.line))
                 ViewThatFits(in: .horizontal) {
@@ -158,11 +156,11 @@ struct IconPicker: View {
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(39)), count: 5), spacing: 5) {
                 ForEach(ProviderKind.allCases) { brand in
                     Button { select(.builtin(brand)) } label: {
-                        ProviderBrandIconView(kind: brand, size: 24).frame(width: 39, height: 39)
+                        ProviderBrandIconView(mark: ProviderMark(brand), size: 24).frame(width: 39, height: 39)
                     }.accessibilityLabel(brand.defaultDisplayName).help(brand.defaultDisplayName)
                 }
                 Button { select(.zhipu) } label: {
-                    ProviderBrandIconView(kind: .customRelay, size: 24, brand: BrandIconLoader.zhipu).frame(width: 39, height: 39)
+                    ProviderBrandIconView(mark: ProviderMark(.customRelay, icon: .zhipu), size: 24).frame(width: 39, height: 39)
                 }.accessibilityLabel("Zhipu GLM").help("Zhipu GLM")
             }.buttonStyle(MagpieButton(.tile)).padding(10).frame(width: 252)
         }

@@ -48,7 +48,7 @@ struct TokenOverview: View {
                         let title = kind.defaultDisplayName + " " + percent
                         HStack(spacing: 4) {
                             Circle().fill(tone(kind)).frame(width: 7, height: 7)
-                            ProviderBrandIconView(kind: kind, size: 14)
+                            ProviderBrandIconView(mark: ProviderMark(kind), size: 14)
                             Text(percent)
                         }.accessibilityElement(children: .ignore).accessibilityLabel(title).help(title)
                     }
@@ -76,10 +76,10 @@ struct TokenOverview: View {
                     let title = source.defaultDisplayName + "  " + percent
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 5) {
-                            ProviderBrandIconView(kind: source, size: 18)
+                            ProviderBrandIconView(mark: ProviderMark(source), size: 18)
                             Text(percent)
                         }.fixedSize().padding(.horizontal, 6)
-                        ProviderBrandIconView(kind: source, size: 16).padding(.horizontal, 3)
+                        ProviderBrandIconView(mark: ProviderMark(source), size: 16).padding(.horizontal, 3)
                         Color.clear
                     }.fontWeight(.semibold).frame(width: width, height: 44)
                         .foregroundStyle(MagpieTheme.fg)

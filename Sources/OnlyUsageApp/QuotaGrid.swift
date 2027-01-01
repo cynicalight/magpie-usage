@@ -105,7 +105,7 @@ struct QuotaGrid: View {
         let series = model.pacingSeries[item.id] ?? []
         return VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .top, spacing: 0) {
-                ProviderBrandIconView(kind: item.kind, size: 36, brand: BrandIconLoader.custom(model.config.icon(for: item)))
+                ProviderBrandIconView(mark: model.config.mark(for: item), size: 36)
                     .frame(height: 38).help(item.displayName).accessibilityLabel(item.displayName)
                 Spacer(minLength: 8)
                 HStack(alignment: .top, spacing: 12) {

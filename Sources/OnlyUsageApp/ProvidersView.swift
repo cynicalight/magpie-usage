@@ -116,9 +116,9 @@ struct ProvidersView: View {
     private func list(_ accounts: [ProviderGroup]) -> some View {
         let snapshots = Dictionary(uniqueKeysWithValues: model.snapshots.map { ($0.id, $0) })
         return PreferenceList {
-            ReorderRows(items: accounts, move: moveProvider, kind: \.iconKind, name: \.effectiveDisplayName) { item, grip in
+            ReorderRows(items: accounts, move: moveProvider, mark: { ProviderMark($0.settings) }, name: \.effectiveDisplayName) { item, grip in
                 HStack(spacing: 12) {
-                    grip.providerHandle(brand: item.brand).opacity(item.isEnabled ? 1 : 0.45)
+                    grip.providerHandle().opacity(item.isEnabled ? 1 : 0.45)
                     VStack(alignment: .leading, spacing: 2) {
                         Button { editor = item } label: {
                             Text(masked ? item.kind.defaultDisplayName : item.effectiveDisplayName)
@@ -183,7 +183,7 @@ struct ProvidersView: View {
         if query.isEmpty || custom.localizedCaseInsensitiveContains(query) {
             Button { editor = ProviderGroup(APIAccountConfig(kind: .customRelay, name: "")) } label: {
                 HStack(spacing: 10) {
-                    ProviderBrandIconView(kind: .customRelay, size: 20)
+                    ProviderBrandIconView(mark: ProviderMark(.customRelay), size: 20)
                     Text("Custom provider").fontWeight(.medium)
                     Spacer()
                     Image(systemName: "plus").foregroundStyle(MagpieTheme.muted)
@@ -203,7 +203,7 @@ struct ProvidersView: View {
                             } else { editor = ProviderGroup(APIAccountConfig(kind: kind)) }
                         } label: {
                             HStack(spacing: 10) {
-                                ProviderBrandIconView(kind: kind, size: 18)
+                                ProviderBrandIconView(mark: ProviderMark(kind), size: 18)
                                 Text(kind.defaultDisplayName)
                                 Spacer(minLength: 0)
                                 if !existing.isEmpty { Circle().fill(MagpieTheme.green).frame(width: 6, height: 6).accessibilityLabel("Added") }
@@ -217,26 +217,12 @@ struct ProvidersView: View {
 }
 
 private extension ProviderGroup {
-    @MainActor var brand: NSImage? {
-        BrandIconLoader.custom(settings.icon) ?? (URL(string: effectiveBaseURL)?.host == "open.bigmodel.cn" ? BrandIconLoader.zhipu : nil)
-    }
-
-    var iconKind: ProviderKind {
-        guard kind == .customRelay else { return kind }
-        switch URL(string: effectiveBaseURL)?.host {
-        case "generativelanguage.googleapis.com": return .geminiCLI
-        case "api.anthropic.com": return .claudeCode
-        case "api.deepseek.com": return .deepSeek
-        default: return kind
-        }
-    }
-
     var website: URL? {
-        switch iconKind {
-        case .deepSeek: return URL(string: "https://platform.deepseek.com")
-        case .geminiCLI: return URL(string: "https://aistudio.google.com")
-        case .openAIAdmin: return URL(string: "https://platform.openai.com")
-        case .anthropicAdmin, .claudeCode: return URL(string: "https://console.anthropic.com")
+        switch ProviderMark(settings).fallback {
+        case .builtin(.deepSeek): return URL(string: "https://platform.deepseek.com")
+        case .builtin(.geminiCLI): return URL(string: "https://aistudio.google.com")
+        case .builtin(.openAIAdmin): return URL(string: "https://platform.openai.com")
+        case .builtin(.anthropicAdmin), .builtin(.claudeCode): return URL(string: "https://console.anthropic.com")
         default:
             guard settings.validBaseURL, var url = URLComponents(string: effectiveBaseURL) else { return nil }
             url.path = ""
@@ -352,11 +338,7 @@ struct ProviderEditor: View {
             HStack(spacing: 8) {
                 PanelAction(symbol: "chevron.left", title: "Back", action: cancel)
                     .padding(.leading, -7).keyboardShortcut("[", modifiers: .command)
-                if initial.kind == .customRelay && new && draft.icon == nil {
-                    Image(systemName: "cube").font(.system(size: 16)).foregroundStyle(MagpieTheme.fg2)
-                } else {
-                    ProviderBrandIconView(kind: group.iconKind, size: 20, brand: group.brand)
-                }
+                ProviderBrandIconView(mark: ProviderMark(draft), size: 20)
                 Text(new && draft.kind == .customRelay ? "Custom provider" : initial.effectiveDisplayName)
                     .fontWeight(.semibold).lineLimit(1)
                 Spacer()
@@ -514,7 +496,7 @@ struct ProviderEditor: View {
         }
         GridRow {
             fieldLabel("Icon").gridCellAnchor(.trailing)
-            IconPicker(draft: $draft, kind: group.iconKind, preview: group.brand, store: model.configStore)
+            IconPicker(draft: $draft, store: model.configStore)
         }
         if draft.effectiveBaseURL.lowercased().hasPrefix("https://") {
             GridRow {

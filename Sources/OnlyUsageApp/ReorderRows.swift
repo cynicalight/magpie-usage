@@ -7,7 +7,7 @@ struct ReorderRows<Item: Identifiable, Row: View>: View where Item.ID == String 
     let items: [Item]
     var spacing: CGFloat = 0
     let move: (String, String) -> Void
-    let kind: (Item) -> ProviderKind
+    let mark: (Item) -> ProviderMark
     let name: (Item) -> String
     @ViewBuilder let row: (Item, Grip) -> Row
     @Namespace private var list
@@ -42,7 +42,7 @@ struct ReorderRows<Item: Identifiable, Row: View>: View where Item.ID == String 
         VStack(spacing: spacing) {
             ForEach(items) { item in
                 let lifted = sourceID == item.id
-                let grip = Grip(kind: kind(item), name: name(item), track: { delta, finished in
+                let grip = Grip(mark: mark(item), name: name(item), track: { delta, finished in
                     guard let frame = frames.rects[item.id] else { return }
                     let current = Drag(id: item.id, y: frame.midY + delta)
                     if !finished {
@@ -71,7 +71,7 @@ struct ReorderRows<Item: Identifiable, Row: View>: View where Item.ID == String 
                         }
                     }
                     .overlay(alignment: .leading) {
-                        if lifted { DragBadge(kind: kind(item), pointer: pointer) }
+                        if lifted { DragBadge(mark: grip.mark, pointer: pointer) }
                     }
                     .zIndex(lifted ? 1 : 0)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frames.rects[item.id] = $0 }
@@ -88,11 +88,11 @@ struct ReorderRows<Item: Identifiable, Row: View>: View where Item.ID == String 
 @Observable private final class DragPointer { var delta: CGFloat = 0 }
 
 private struct DragBadge: View {
-    let kind: ProviderKind
+    let mark: ProviderMark
     let pointer: DragPointer
 
     var body: some View {
-        ProviderBrandIconView(kind: kind, size: 17).padding(6)
+        ProviderBrandIconView(mark: mark).padding(6)
             .background(MagpieTheme.settingsCard, in: RoundedRectangle(cornerRadius: 7))
             .shadow(color: .black.opacity(0.16), radius: 4, y: 1)
             .offset(x: 4, y: pointer.delta).allowsHitTesting(false)
@@ -100,18 +100,16 @@ private struct DragBadge: View {
 }
 
 struct Grip: View {
-    let kind: ProviderKind
+    let mark: ProviderMark
     let name: String
     let track: (CGFloat, Bool) -> Void
     let shift: (Int) -> Void
     var compact = false
-    var brand: NSImage?
     @State private var hovered = false
 
-    func providerHandle(brand: NSImage?) -> Self {
+    func providerHandle() -> Self {
         var grip = self
         grip.compact = true
-        grip.brand = brand
         return grip
     }
 
@@ -125,7 +123,7 @@ struct Grip: View {
                 .opacity(compact && !hovered ? 0 : 1)
                 .frame(width: compact ? 0 : 8)
                 .offset(x: compact ? -6 : 0)
-            ProviderBrandIconView(kind: kind, size: compact ? 22 : 17, brand: brand)
+            ProviderBrandIconView(mark: mark, size: compact ? 22 : 17)
         }.frame(width: compact ? 22 : 40, height: 28).contentShape(Rectangle())
             .overlay(GripTrackingView(track: track))
             .onHover { if compact { hovered = $0 } }

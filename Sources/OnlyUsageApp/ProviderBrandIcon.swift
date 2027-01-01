@@ -2,6 +2,46 @@ import AppKit
 import OnlyUsageCore
 import SwiftUI
 
+struct ProviderMark: Equatable {
+    let kind: ProviderKind
+    let icon: ProviderIcon?
+    let fallback: ProviderIcon
+
+    init(_ kind: ProviderKind, icon: ProviderIcon? = nil, host: String? = nil) {
+        self.kind = kind
+        self.icon = icon
+        switch (kind, host) {
+        case (.customRelay, "open.bigmodel.cn"): fallback = .zhipu
+        case (.customRelay, "generativelanguage.googleapis.com"): fallback = .builtin(.geminiCLI)
+        case (.customRelay, "api.anthropic.com"): fallback = .builtin(.claudeCode)
+        case (.customRelay, "api.deepseek.com"): fallback = .builtin(.deepSeek)
+        default: fallback = .builtin(kind)
+        }
+    }
+
+    init(_ account: APIAccountConfig) {
+        self.init(account.kind, icon: account.icon, host: account.kind == .customRelay
+                  ? URL(string: account.effectiveBaseURL)?.host?.lowercased() : nil)
+    }
+
+    @MainActor func resolve<T>(_ load: (ProviderIcon) -> T?) -> T? {
+        if let icon, let image = load(icon) { return image }
+        if let image = load(fallback) { return image }
+        return fallback == .builtin(kind) ? nil : load(.builtin(kind))
+    }
+
+    @MainActor var image: NSImage? { resolve { BrandIconLoader.custom($0) } }
+}
+
+extension AppConfig {
+    func mark(for snapshot: ProviderSnapshot, menuBar: Bool = false) -> ProviderMark {
+        if snapshot.kind.category == .apiBalance, let account = apiAccounts.first(where: { $0.id == snapshot.id }) {
+            return ProviderMark(account)
+        }
+        return ProviderMark(menuBar && snapshot.kind == .claudeCode && menuBarAnthropicLogo == true ? .anthropicAdmin : snapshot.kind)
+    }
+}
+
 /// Loads crisp bundled vector PDF brand icons
 /// with automatic Light/Dark mode template tinting for monochrome logos.
 enum BrandIconLoader {
@@ -45,6 +85,15 @@ enum BrandIconLoader {
 
     @MainActor static func cache(_ image: CGImage, as icon: ProviderIcon) {
         pictures[icon] = NSImage(cgImage: image, size: .zero)
+        MenuBarImage.invalidate(icon)
+    }
+
+    @MainActor static func discardRemoved(from previous: [APIAccountConfig], keeping accounts: [APIAccountConfig]) {
+        let retained = Set(accounts.compactMap(\.icon))
+        for account in previous {
+            guard let icon = account.icon, !retained.contains(icon), pictures.removeValue(forKey: icon) != nil else { continue }
+            MenuBarImage.invalidate(icon)
+        }
     }
 
     @MainActor static func custom(_ icon: ProviderIcon?) -> NSImage? {
@@ -115,12 +164,12 @@ enum BrandIconLoader {
 }
 
 struct ProviderBrandIconView: View {
-    let kind: ProviderKind
+    let mark: ProviderMark
     var size: CGFloat = 17
-    var brand: NSImage?
 
     var body: some View {
-        if let img = brand ?? BrandIconLoader.nsImage(for: kind) {
+        let kind = mark.kind
+        if let img = mark.image {
             let template = img.isTemplate
             Image(nsImage: img)
                 .renderingMode(template ? .template : .original)

@@ -11,13 +11,13 @@ extension ProviderSnapshot {
 struct AllowanceCard: View, Equatable {
     let model: UsageViewModel
     let snapshot: ProviderSnapshot
-    let icon: ProviderIcon?
+    let icon: ProviderMark
     let busy: Bool
 
     init(model: UsageViewModel, snapshot: ProviderSnapshot) {
         self.model = model
         self.snapshot = snapshot
-        icon = model.config.icon(for: snapshot)
+        icon = model.config.mark(for: snapshot)
         busy = model.refreshingIDs.contains(snapshot.id)
     }
 
@@ -32,7 +32,7 @@ struct AllowanceCard: View, Equatable {
             let amount = UsageFormatters.formatCurrency(amount: balance.primaryAmount, currency: balance.currency)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
-                    ProviderBrandIconView(kind: snapshot.kind, size: 17, brand: BrandIconLoader.custom(icon))
+                    ProviderBrandIconView(mark: icon)
                         .help(snapshot.providerName).accessibilityLabel(snapshot.providerName)
                     Spacer(minLength: 0)
                     if balance.isSpendOnly {

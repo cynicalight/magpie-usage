@@ -21,26 +21,15 @@ extension ProviderSnapshot {
     }
 }
 
-extension AppConfig {
-    func icon(for snapshot: ProviderSnapshot) -> ProviderIcon? {
-        guard snapshot.kind.category == .apiBalance else { return nil }
-        guard let account = apiAccounts.first(where: { $0.id == snapshot.id }) else { return nil }
-        if let icon = account.icon { return icon }
-        return URL(string: account.effectiveBaseURL)?.host == "open.bigmodel.cn" ? .zhipu : nil
-    }
-}
-
 struct MenuBarCell: Equatable {
-    let kind: ProviderKind
+    let mark: ProviderMark
     let name: String
     let rows: [String]
     let plain: Bool
-    let icon: ProviderIcon?
 
     init(snapshot: ProviderSnapshot, config: AppConfig) {
-        kind = snapshot.kind == .claudeCode && config.menuBarAnthropicLogo == true ? .anthropicAdmin : snapshot.kind
+        mark = config.mark(for: snapshot, menuBar: true)
         name = snapshot.displayName
-        icon = config.icon(for: snapshot)
         plain = config.menuBarNumbersOnly == true && config.showMenuBarPercentage
         guard config.showMenuBarPercentage else { rows = []; return }
         let picks = snapshot.selectedWindows(in: config)
@@ -170,6 +159,7 @@ final class UsageViewModel {
             try? configStore.save(config)
         }
         if config.enabledSubscriptions != savedConfig.enabledSubscriptions || config.apiAccounts != savedConfig.apiAccounts {
+            BrandIconLoader.discardRemoved(from: savedConfig.apiAccounts, keeping: config.apiAccounts)
             syncSnapshotsWithConfig()
             let active = Set(snapshots.map(\.id))
             if !pacingSeries.keys.allSatisfy(active.contains) {

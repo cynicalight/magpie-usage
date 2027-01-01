@@ -140,7 +140,7 @@ struct QuickPanelView: View {
     }
 
     private func mark(_ item: ProviderSnapshot, size: CGFloat) -> some View {
-        ProviderBrandIconView(kind: item.kind, size: size, brand: BrandIconLoader.custom(model.config.icon(for: item)))
+        ProviderBrandIconView(mark: model.config.mark(for: item), size: size)
     }
 
     @ViewBuilder private func overview(_ items: [ProviderSnapshot], showDepleted: Bool) -> some View {

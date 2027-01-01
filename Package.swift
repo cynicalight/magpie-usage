@@ -32,6 +32,7 @@ let package = Package(
         ),
         .executableTarget(name: "OnlyUsageImport", dependencies: ["OnlyUsageCore"]),
         .testTarget(name: "OnlyUsageImportTests", dependencies: ["OnlyUsageImport", "OnlyUsageCore"]),
+        .testTarget(name: "OnlyUsageAppTests", dependencies: ["OnlyUsageApp", "OnlyUsageCore"]),
         .testTarget(
             name: "OnlyUsageCoreTests",
             dependencies: ["OnlyUsageCore"],
