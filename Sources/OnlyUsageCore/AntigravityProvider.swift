@@ -432,6 +432,12 @@ public struct AntigravityProviderClient: Sendable {
 
         var snapshot = await readUsage(at: agyPath)
         snapshot.subscription.cliPath = agyPath
+        if snapshot.status == .ready, snapshot.subscription.email == nil,
+           let banner = await AntigravityBanner.shared.account(at: agyPath) {
+            snapshot.subscription = snapshot.subscription.supplementing(with: banner)
+        } else if case .unavailable(_, let hint) = snapshot.status, hint == "agy login" {
+            await AntigravityBanner.shared.forget(agyPath)
+        }
         if let badge = snapshot.badgeText, let version = AntigravityVersion.parseSemVer(badge) {
             snapshot.subscription.version = "agy \(version.major).\(version.minor).\(version.patch)"
         }
